@@ -1,4 +1,6 @@
-"""V4 Pain-Aware Centipede. Train a shared local controller using antithetic ES."""
+"""DWC Ablation: Depth-Coupled Controller with Anchor-KL Regularization.
+Trains a shared local controller using antithetic Evolution Strategies (ES).
+"""
 import argparse
 import json
 import random
@@ -13,9 +15,9 @@ from torch import nn
 from torch.nn import functional as F
 
 if __package__:
-    from . import knob_robot_1b_v3_centipede as v3
+    from . import dwc_depth_coupled as v3
 else:
-    import knob_robot_1b_v3_centipede as v3
+    import dwc_depth_coupled as v3
 
 
 ANCHORS = (
@@ -515,9 +517,9 @@ def main():
 
     data = args.data
     if data is None:
-        data = DATA_DIR / "problems_1b_v3_80stages.json"
+        data = DATA_DIR / "swag_curriculum_80.json"
         if not data.is_file():
-            data = DATA_DIR / "problems_1b_nearmiss.json"
+            data = DATA_DIR / "swag_near_boundary_20.json"
     problems = json.loads(data.read_text())
     source, options = ((str(SNAPSHOT), {"local_files_only": True}) if SNAPSHOT.is_dir()
                        else ("openbmb/MiniCPM5-1B-Base", {"revision": REVISION}))

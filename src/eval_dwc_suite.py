@@ -1,8 +1,8 @@
-"""Standalone Centipede V5 paper evaluation suite:
-1. MiniCPM5-1B (504 joints): SWAG unseen 20 (B=0,10,20,30) + ARC-Challenge near-miss 20 (B=0,10,20)
-2. Qwen/Qwen2.5-1.5B (588 joints): Zero-shot transfer on 20 unsolved SWAG problems (B=0,10,20)
-3. Qwen/Qwen2.5-3B (756 joints): Zero-shot transfer on 20 unsolved SWAG problems (B=0,10,20)
-Every suite compares Untrained V5 theta_0 vs Trained V5 best.pt vs Tuned 1-Point Hill Climbing (0.35).
+"""Decentralized Weight Controller (DWC) evaluation suite:
+1. MiniCPM5-1B (504 DoF): SWAG unseen 20 (B=0,10,20,30) + ARC-Challenge near-boundary 20 (B=0,10,20)
+2. Qwen/Qwen2.5-1.5B (588 DoF): Zero-shot cross-architecture transfer on 20 SWAG problems (B=0,10,20)
+3. Qwen/Qwen2.5-3B (756 DoF): Zero-shot cross-architecture transfer on 19 SWAG problems (B=0,10,20)
+Compares Untrained DWC theta_0 vs Trained DWC vs Tuned Elitist (1+1)-ES (step=0.35).
 """
 import argparse
 from contextlib import closing
@@ -14,9 +14,9 @@ import time
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-import knob_robot_1b_v3_centipede as v3
-import knob_robot_1b_v4_pain as v4
-import knob_robot_1b_v5_intrinsic as v5
+import dwc_depth_coupled as v3
+import dwc_kl_regularized as v4
+import dwc_controller as v5
 
 
 @torch.no_grad()
@@ -165,7 +165,7 @@ def run_model(model_key, model_id, revision, swag_data, theta_trained, device, t
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--ckpt", type=Path, default=Path("results/v5_intrinsic_run1/best.pt"))
-    ap.add_argument("--swag-json", type=Path, default=Path("data/problems_1b_nearmiss.json"))
+    ap.add_argument("--swag-json", type=Path, default=Path("data/swag_near_boundary_20.json"))
     ap.add_argument("--out-json", type=Path, default=Path("results/v5_paper_eval_suite.json"))
     ap.add_argument("--trials", type=int, default=8)
     ap.add_argument("--hill-step", type=float, default=0.35)

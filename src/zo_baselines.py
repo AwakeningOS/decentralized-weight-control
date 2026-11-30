@@ -1,10 +1,11 @@
-"""Paste into the V1 Colab after loading body, test_problems and trained theta.
-From a checkout: python src/spsa_baseline_compare.py --checkpoint PATH
-Offline check: python src/spsa_baseline_compare.py --smoke-test
+"""Matched-budget zeroth-order optimization baselines:
+Two-Point SPSA vs Elitist (1+1)-ES (1-Point Greedy Direct Search with Rollback)
+vs Uncoupled DWC baseline.
 
-Budgets count gold queries used to choose the pose. Shared setup per problem
-is prompt capture plus clean gold/wrong. Each method then gets the same two
-read-only endpoint scores, including gold at SPSA's last updated center.
+From a checkout: python src/zo_baselines.py --checkpoint PATH
+Offline check: python src/zo_baselines.py --smoke-test
+
+Budgets count scalar-feedback queries used to choose the weight perturbation.
 """
 
 import argparse
@@ -13,9 +14,8 @@ from pathlib import Path
 
 import torch
 
-# The self-contained V1 notebook already defines these core functions.
 if "episode_noise" not in globals():
-    from knob_robot_1b_core import Body, NUM_PARAMS, Problem, encode_problems, episode_noise, rollout
+    from dwc_uncoupled_baseline import Body, NUM_PARAMS, Problem, encode_problems, episode_noise, rollout
 
 
 BUDGETS = (10, 20, 30)
@@ -138,7 +138,7 @@ def main():
 
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    data = json.loads((Path(__file__).resolve().parents[1] / "data/problems_1b_nearmiss.json").read_text())
+    data = json.loads((Path(__file__).resolve().parents[1] / "data/swag_near_boundary_20.json").read_text())
     ckpt = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     print(f"Checkpoint {args.checkpoint}, stage {ckpt.get('stage', 'unspecified')}, "
           f"SPSA step {args.step}, perturb {args.perturb}, hill step {args.hill_step}")

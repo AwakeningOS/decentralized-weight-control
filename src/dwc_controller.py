@@ -1,8 +1,11 @@
-"""V5 Intrinsic Centipede. Train a prompt-conditioned controller on frozen MiniCPM.
+"""Decentralized Weight Controller (DWC):
+Prompt-conditioned orthonormal rank-3 weight perturbation basis + shared modular
+local policy with depth-wise message passing and incumbent rollback.
 
-B counts gold queries after the shared clean baseline. label_free_pose accepts
-only prompt IDs and controller weights. Evaluation reads labels after that pose
-has been fixed. Positive NLL drop means improvement.
+B counts scalar-feedback queries after the shared clean baseline.
+label_free_pose accepts only prompt token IDs and controller parameters;
+evaluation reads target labels strictly after the weight perturbation is fixed.
+Positive NLL drop indicates improvement.
 """
 import argparse
 from collections import defaultdict
@@ -21,12 +24,12 @@ from torch import nn
 from torch.nn import functional as F
 
 if __package__:
-    from . import knob_robot_1b_v3_centipede as v3, knob_robot_1b_v4_pain as v4
+    from . import dwc_depth_coupled as v3, dwc_kl_regularized as v4
 else:
-    import knob_robot_1b_v3_centipede as v3
-    import knob_robot_1b_v4_pain as v4
+    import dwc_depth_coupled as v3
+    import dwc_kl_regularized as v4
 
-STREAM = Path("/mnt/experiments/SOMA_3090_20261129/data/stream_v4_3000.json")
+STREAM = Path("data/multitask_stream_3000.json")
 SOURCES = ("oasst", "rewrite", "route_english", "math", "summarize",
            "sciq", "logic_procedural", "code_opencode")
 PROJECTIONS = {"q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"}
@@ -466,7 +469,7 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cpu-smoke-test", action="store_true")
     ap.add_argument("--stream-json", type=Path, default=STREAM)
-    ap.add_argument("--swag-json", type=Path, default=v4.DATA_DIR / "problems_1b_nearmiss.json")
+    ap.add_argument("--swag-json", type=Path, default=v4.DATA_DIR / "swag_near_boundary_20.json")
     ap.add_argument("--out-dir", type=Path, default=Path("centipede_v5_intrinsic"))
     ap.add_argument("--resume", type=Path, help="Resume seamlessly from best.pt or final.pt")
     ap.add_argument("--device", default="cuda")
