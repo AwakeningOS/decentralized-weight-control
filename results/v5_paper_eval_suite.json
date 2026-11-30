@@ -1,0 +1,330 @@
+{
+  "checkpoint": "results/v5_intrinsic_run1/best.pt",
+  "generation": 300,
+  "num_params": 1108,
+  "suites": {
+    "minicpm5_1b": {
+      "segments": 168,
+      "joints": 504,
+      "swag": {
+        "num_problems": 20,
+        "trials": 8,
+        "hill_step": 0.35,
+        "results": {
+          "untrained_B0": {
+            "flip_rate": 0.0,
+            "nll_drop": 0.003484034677967429,
+            "improved_fraction": 0.6000000238418579,
+            "initial_margin": -0.13334302604198456,
+            "final_margin": -0.12440463155508041,
+            "anchor_kl": 0.0007445550872944295
+          },
+          "trained_B0": {
+            "flip_rate": 0.10000000149011612,
+            "nll_drop": 0.022822607308626175,
+            "improved_fraction": 0.699999988079071,
+            "initial_margin": -0.13334302604198456,
+            "final_margin": -0.1169869527220726,
+            "anchor_kl": 0.004214112646877766
+          },
+          "untrained_B10": {
+            "flip_rate": 0.606249988079071,
+            "nll_drop": 0.19803066551685333,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.13334302604198456,
+            "final_margin": 0.053706616163253784,
+            "anchor_kl": 0.04408969357609749
+          },
+          "trained_B10": {
+            "flip_rate": 0.6812500357627869,
+            "nll_drop": 0.269082635641098,
+            "improved_fraction": 0.9750000238418579,
+            "initial_margin": -0.13334302604198456,
+            "final_margin": 0.13248735666275024,
+            "anchor_kl": 0.0742613896727562
+          },
+          "hill_B10": {
+            "flip_rate": 0.6625000238418579,
+            "nll_drop": 0.27144649624824524,
+            "improved_fraction": 0.9937500357627869,
+            "initial_margin": -0.13334302604198456,
+            "final_margin": 0.11658451706171036,
+            "anchor_kl": 0.06683391332626343
+          },
+          "untrained_B20": {
+            "flip_rate": 0.7437500357627869,
+            "nll_drop": 0.3225255012512207,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.13334302604198456,
+            "final_margin": 0.1709931492805481,
+            "anchor_kl": 0.07768946141004562
+          },
+          "trained_B20": {
+            "flip_rate": 0.7750000357627869,
+            "nll_drop": 0.37354597449302673,
+            "improved_fraction": 0.9937500357627869,
+            "initial_margin": -0.13334302604198456,
+            "final_margin": 0.2490394562482834,
+            "anchor_kl": 0.12287254631519318
+          },
+          "hill_B20": {
+            "flip_rate": 0.8187500238418579,
+            "nll_drop": 0.4059983193874359,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.13334302604198456,
+            "final_margin": 0.2505408227443695,
+            "anchor_kl": 0.10772824287414551
+          },
+          "untrained_B30": {
+            "flip_rate": 0.862500011920929,
+            "nll_drop": 0.44760069251060486,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.13334302604198456,
+            "final_margin": 0.29370585083961487,
+            "anchor_kl": 0.10355674475431442
+          },
+          "trained_B30": {
+            "flip_rate": 0.824999988079071,
+            "nll_drop": 0.4226061999797821,
+            "improved_fraction": 0.9937500357627869,
+            "initial_margin": -0.13334302604198456,
+            "final_margin": 0.34652432799339294,
+            "anchor_kl": 0.15713822841644287
+          },
+          "hill_B30": {
+            "flip_rate": 0.887499988079071,
+            "nll_drop": 0.5122968554496765,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.13334302604198456,
+            "final_margin": 0.37281978130340576,
+            "anchor_kl": 0.14066970348358154
+          }
+        }
+      },
+      "arc_challenge": {
+        "num_problems": 20,
+        "trials": 8,
+        "hill_step": 0.35,
+        "results": {
+          "untrained_B0": {
+            "flip_rate": 0.05000000074505806,
+            "nll_drop": 0.0005549818160943687,
+            "improved_fraction": 0.550000011920929,
+            "initial_margin": -0.06627277284860611,
+            "final_margin": -0.06721853464841843,
+            "anchor_kl": 0.0007655161316506565
+          },
+          "trained_B0": {
+            "flip_rate": 0.20000000298023224,
+            "nll_drop": -0.025137266144156456,
+            "improved_fraction": 0.45000001788139343,
+            "initial_margin": -0.06627277284860611,
+            "final_margin": -0.06187411770224571,
+            "anchor_kl": 0.003534770105034113
+          },
+          "untrained_B10": {
+            "flip_rate": 0.36250001192092896,
+            "nll_drop": 0.27459779381752014,
+            "improved_fraction": 0.9937500357627869,
+            "initial_margin": -0.06627277284860611,
+            "final_margin": -0.009846292436122894,
+            "anchor_kl": 0.0340031161904335
+          },
+          "trained_B10": {
+            "flip_rate": 0.41875001788139343,
+            "nll_drop": 0.3322611153125763,
+            "improved_fraction": 0.981249988079071,
+            "initial_margin": -0.06627277284860611,
+            "final_margin": 0.08165531605482101,
+            "anchor_kl": 0.06056763604283333
+          },
+          "hill_B10": {
+            "flip_rate": 0.4312500059604645,
+            "nll_drop": 0.36964288353919983,
+            "improved_fraction": 0.9750000238418579,
+            "initial_margin": -0.06627277284860611,
+            "final_margin": 0.035725824534893036,
+            "anchor_kl": 0.06314810365438461
+          },
+          "untrained_B20": {
+            "flip_rate": 0.59375,
+            "nll_drop": 0.4886417090892792,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.06627277284860611,
+            "final_margin": 0.1017446517944336,
+            "anchor_kl": 0.07034967839717865
+          },
+          "trained_B20": {
+            "flip_rate": 0.550000011920929,
+            "nll_drop": 0.505443274974823,
+            "improved_fraction": 0.9937500357627869,
+            "initial_margin": -0.06627277284860611,
+            "final_margin": 0.17971208691596985,
+            "anchor_kl": 0.11937858164310455
+          },
+          "hill_B20": {
+            "flip_rate": 0.606249988079071,
+            "nll_drop": 0.6115756630897522,
+            "improved_fraction": 0.9937500357627869,
+            "initial_margin": -0.06627277284860611,
+            "final_margin": 0.16987325251102448,
+            "anchor_kl": 0.11091097444295883
+          }
+        }
+      },
+      "elapsed_sec": 178.3
+    },
+    "qwen25_1_5b": {
+      "segments": 196,
+      "joints": 588,
+      "swag": {
+        "num_problems": 20,
+        "trials": 8,
+        "hill_step": 0.35,
+        "results": {
+          "untrained_B0": {
+            "flip_rate": 0.0,
+            "nll_drop": 0.0057083964347839355,
+            "improved_fraction": 0.699999988079071,
+            "initial_margin": -0.48665085434913635,
+            "final_margin": -0.47669216990470886,
+            "anchor_kl": 0.00112877634819597
+          },
+          "trained_B0": {
+            "flip_rate": 0.0,
+            "nll_drop": 0.007000434678047895,
+            "improved_fraction": 0.6000000238418579,
+            "initial_margin": -0.48665085434913635,
+            "final_margin": -0.46600791811943054,
+            "anchor_kl": 0.003379017813131213
+          },
+          "untrained_B10": {
+            "flip_rate": 0.22500000894069672,
+            "nll_drop": 0.1961335390806198,
+            "improved_fraction": 0.9937500357627869,
+            "initial_margin": -0.48665085434913635,
+            "final_margin": -0.2747476398944855,
+            "anchor_kl": 0.03715460002422333
+          },
+          "trained_B10": {
+            "flip_rate": 0.3687500059604645,
+            "nll_drop": 0.28706955909729004,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.48665085434913635,
+            "final_margin": -0.1526474505662918,
+            "anchor_kl": 0.10610643774271011
+          },
+          "hill_B10": {
+            "flip_rate": 0.36250001192092896,
+            "nll_drop": 0.2857520580291748,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.48665085434913635,
+            "final_margin": -0.1798267811536789,
+            "anchor_kl": 0.07091253250837326
+          },
+          "untrained_B20": {
+            "flip_rate": 0.4437499940395355,
+            "nll_drop": 0.37582769989967346,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.48665085434913635,
+            "final_margin": -0.09618114680051804,
+            "anchor_kl": 0.0753459557890892
+          },
+          "trained_B20": {
+            "flip_rate": 0.5375000238418579,
+            "nll_drop": 0.46232596039772034,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.48665085434913635,
+            "final_margin": 0.05941971763968468,
+            "anchor_kl": 0.1937287151813507
+          },
+          "hill_B20": {
+            "flip_rate": 0.581250011920929,
+            "nll_drop": 0.48408785462379456,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.48665085434913635,
+            "final_margin": 0.048155415803194046,
+            "anchor_kl": 0.1231275126338005
+          }
+        }
+      },
+      "elapsed_sec": 120.5
+    },
+    "qwen25_3b": {
+      "segments": 252,
+      "joints": 756,
+      "swag": {
+        "num_problems": 19,
+        "trials": 8,
+        "hill_step": 0.35,
+        "results": {
+          "untrained_B0": {
+            "flip_rate": 0.0,
+            "nll_drop": -0.0015774400671944022,
+            "improved_fraction": 0.42105263471603394,
+            "initial_margin": -0.5175787210464478,
+            "final_margin": -0.5179467797279358,
+            "anchor_kl": 0.001159110339358449
+          },
+          "trained_B0": {
+            "flip_rate": 0.05263157933950424,
+            "nll_drop": 0.01618192158639431,
+            "improved_fraction": 0.7894737124443054,
+            "initial_margin": -0.5175787210464478,
+            "final_margin": -0.5028969645500183,
+            "anchor_kl": 0.003512363648042083
+          },
+          "untrained_B10": {
+            "flip_rate": 0.2434210479259491,
+            "nll_drop": 0.17429204285144806,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.5175787210464478,
+            "final_margin": -0.33122485876083374,
+            "anchor_kl": 0.04716559872031212
+          },
+          "trained_B10": {
+            "flip_rate": 0.28947368264198303,
+            "nll_drop": 0.24048596620559692,
+            "improved_fraction": 0.9802631735801697,
+            "initial_margin": -0.5175787210464478,
+            "final_margin": -0.2533973455429077,
+            "anchor_kl": 0.2128070592880249
+          },
+          "hill_B10": {
+            "flip_rate": 0.3486842215061188,
+            "nll_drop": 0.24220775067806244,
+            "improved_fraction": 0.9934210777282715,
+            "initial_margin": -0.5175787210464478,
+            "final_margin": -0.24260875582695007,
+            "anchor_kl": 0.10160619765520096
+          },
+          "untrained_B20": {
+            "flip_rate": 0.3881579041481018,
+            "nll_drop": 0.315819650888443,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.5175787210464478,
+            "final_margin": -0.18141034245491028,
+            "anchor_kl": 0.09421085566282272
+          },
+          "trained_B20": {
+            "flip_rate": 0.3947368562221527,
+            "nll_drop": 0.34775489568710327,
+            "improved_fraction": 0.9934210777282715,
+            "initial_margin": -0.5175787210464478,
+            "final_margin": -0.11669197678565979,
+            "anchor_kl": 0.3614572286605835
+          },
+          "hill_B20": {
+            "flip_rate": 0.4802631735801697,
+            "nll_drop": 0.40447452664375305,
+            "improved_fraction": 1.0,
+            "initial_margin": -0.5175787210464478,
+            "final_margin": -0.06967375427484512,
+            "anchor_kl": 0.18981434404850006
+          }
+        }
+      },
+      "elapsed_sec": 191.0
+    }
+  }
+}

@@ -1,0 +1,488 @@
+{
+  "model_id": "openbmb/MiniCPM5-1B-Base",
+  "revision": "777abd79fbb0d0d60c7c7b6d69d3f2c904b2f987",
+  "train": [
+    {
+      "task": "swag_discovery",
+      "id": "22090",
+      "base_margin": -0.0128,
+      "prompt": "The credits of the clip are shown. A guy",
+      "gold_cont": " is standing, gesturing, and instructing in a gym.",
+      "wrong_cont": " holds a trophy next to it."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "64015",
+      "base_margin": -0.0193,
+      "prompt": "She holds her balance while the camera follows her around. She",
+      "gold_cont": " moves her feet slightly and sticking her leg out in front.",
+      "wrong_cont": " slides down the slide as a person passes."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "40591",
+      "base_margin": -0.0246,
+      "prompt": "More kids stand up to take a swing at the pinata as parents walk around the kids. One last girl",
+      "gold_cont": " attempts to break the pinata in the end.",
+      "wrong_cont": " tries to walk away but falls to the ground."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "13828",
+      "base_margin": -0.0282,
+      "prompt": "Someone is getting out of his car, moving towards the duplex. Someone",
+      "gold_cont": " slips down in the seat.",
+      "wrong_cont": " leans wearily against the guardrail."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "31738",
+      "base_margin": -0.031,
+      "prompt": "Various clips are shown of people on yellow rafts rafting down a river as a voice over on the film gives the specifics of this destination and activities and guests and clients are shown giving live opinions on the experience. The screen",
+      "gold_cont": " changes to a still with text and logos of sponsors.",
+      "wrong_cont": " fades to black and the tin is being seen from several angles."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "5641",
+      "base_margin": -0.0395,
+      "prompt": "The first cop shines his light on someone, who turns away and runs a hand over his hair. At Facebook headquarters, someone",
+      "gold_cont": " slumps at his desk.",
+      "wrong_cont": " flips through a stack of papers to collect the money."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "54992",
+      "base_margin": -0.0399,
+      "prompt": "She runs out of the room. Someone",
+      "gold_cont": " is leaving his room.",
+      "wrong_cont": " runs first into the bathroom."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "62723",
+      "base_margin": -0.0464,
+      "prompt": "Someone grabs a one - piece bathing suit off a rack. Someone",
+      "gold_cont": " holds the top over her eyes.",
+      "wrong_cont": " walks to the phone booth."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "49420",
+      "base_margin": -0.0513,
+      "prompt": "A large group of people are seen standing around a gymnasium with many standing in the middle holding jump ropes. The people then",
+      "gold_cont": " begin jump roping one after the other while people stand on the sides recording their times.",
+      "wrong_cont": " begin performing martial arts moves as well as performing a gymnastics routine and ends by jumping over one another."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "56648",
+      "base_margin": -0.0548,
+      "prompt": "Eventually, it pulls through the gates and into the drive of a sizable, ivy - clad house. People",
+      "gold_cont": " hurry out to meet them as people emerge from the cab.",
+      "wrong_cont": " walk on top of a fence."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "56141",
+      "base_margin": -0.0571,
+      "prompt": "The athlete discusses more and is seen on television screens doing previous pole vaults. The athlete",
+      "gold_cont": " sits with a coach and watches a tv screen.",
+      "wrong_cont": " removes his helmet and rests his backside on his stomach."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "9132",
+      "base_margin": -0.063,
+      "prompt": "We see the shovel being set up with a shovel helper. The lady then",
+      "gold_cont": " shovels her yard and adjusts her helper.",
+      "wrong_cont": " goes over to the snow screen."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "38764",
+      "base_margin": -0.0632,
+      "prompt": "He takes the sweater, goes over to the window, pulls up the whiskey bottle, wraps the sweater around it so that only the top with the string around it shows. He tries to loosen the noose but he",
+      "gold_cont": " is nervous and loses a precious second.",
+      "wrong_cont": " finally manages to place it in a slot."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "53168",
+      "base_margin": -0.0679,
+      "prompt": "Athletes performs high jump successfully in a stadium full of people. An athlete",
+      "gold_cont": " jumps, but touch the horizontal rod.",
+      "wrong_cont": " does a large jump and runs jump in a yellow large field."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "23311",
+      "base_margin": -0.0705,
+      "prompt": "The game loads into people wrestling with one another in a ring. The men",
+      "gold_cont": " continue wrestling in the game and end by looking down at a player.",
+      "wrong_cont": " begin dancing then kicking the men back and fourth to one another."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "9292",
+      "base_margin": -0.0799,
+      "prompt": "A man is standing outside of a large window and begins to clean it with a long stick. One the window is wet, he",
+      "gold_cont": " takes the razor like stick and drags it up and down getting the water off.",
+      "wrong_cont": " starts to paint the door with his cigarette."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "4596",
+      "base_margin": -0.0872,
+      "prompt": "The people then begin playing a game of badminton with one another. They",
+      "gold_cont": " continue to hit the birdie around while serving it to the other side and hitting it back.",
+      "wrong_cont": " speak to one another and each hitting the ball and other hitting the ball."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "62378",
+      "base_margin": -0.0933,
+      "prompt": "Two men play a piano together. People",
+      "gold_cont": " walk around in the back ground.",
+      "wrong_cont": " in the stands claps as a woman lights an accordion on a stage in front of another band."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "7130",
+      "base_margin": -0.0957,
+      "prompt": "Several girls are shown wiping rags along the cars and bending over into buckets. More girls",
+      "gold_cont": " are seen cleaning when a man walks into frame.",
+      "wrong_cont": " are seen walking with one another and laying it down."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "60662",
+      "base_margin": -0.1001,
+      "prompt": "Someone, he carries a boy. He",
+      "gold_cont": " tosses the little boy into the water.",
+      "wrong_cont": " sits on the windowsill with his hands on his head."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "49720",
+      "base_margin": -0.1121,
+      "prompt": "Two dancers are seen holding a pose in the middle of a large gymnasium and begin performing a routine using batons. The girls",
+      "gold_cont": " continue dancing and spinning around with the sticks and end by holding a pose.",
+      "wrong_cont": " continue dancing all around the court while the group continues dancing around one another."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "7021",
+      "base_margin": -0.115,
+      "prompt": "Someone studies the photo and narrows his eyes. In his office, someone",
+      "gold_cont": " shows a model to three men.",
+      "wrong_cont": " stands there with an adidas smirk on his face."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "9808",
+      "base_margin": -0.1219,
+      "prompt": "The skinny security guard makes a halfhearted reach for his gun, but Norther waves him off. The guard",
+      "gold_cont": " takes out his gun and slides it over.",
+      "wrong_cont": " fires his gun at them."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "31670",
+      "base_margin": -0.126,
+      "prompt": "A woman is seen walking into a room holding objects and speaking to the camera while a man in the back unrolls tubes. The woman",
+      "gold_cont": " continues speaking to the camera and shows clips of the man laying down wallpaper and cutting it to fit the wall.",
+      "wrong_cont": " lays on the grass and also speaks to the camera."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "1828",
+      "base_margin": -0.1356,
+      "prompt": "Someone looks down, then hugs his wife. Now an aerial view",
+      "gold_cont": " shows the atlanta skyline.",
+      "wrong_cont": " shows someone on the patio, and chatting with a dirty teenage girl."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "784",
+      "base_margin": -0.1464,
+      "prompt": "Chiopped vegetables are in a bowls on top of table. the ingredients",
+      "gold_cont": " are mixed inside a bowl together with oil, pepper and mayonnaise.",
+      "wrong_cont": " are mixed together using a spoon to finish."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "8780",
+      "base_margin": -0.1498,
+      "prompt": "A woman and her dog are outside as the woman grooms the dog with a yellow brush. She",
+      "gold_cont": " attempts to sit the dog down as the dog rolls around and lets her groom it.",
+      "wrong_cont": " is holding a white frisbee and brushing it."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "59390",
+      "base_margin": -0.1524,
+      "prompt": "They begin pulling a rope to work out. A woman",
+      "gold_cont": " is standing next to a work out machine.",
+      "wrong_cont": " is leaning on the side of the bridge a few times."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "44083",
+      "base_margin": -0.1674,
+      "prompt": "The light whisks away from the lamps. Hollow - eyed, someone",
+      "gold_cont": " appears holding the deluminator.",
+      "wrong_cont": " looks down to the own desk."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "38359",
+      "base_margin": -0.1703,
+      "prompt": "A man is seen speaking to the camera while holding a large accordion in his hands. The man then",
+      "gold_cont": " demonstrates how to properly play the instrument while moving his hands up and down.",
+      "wrong_cont": " holds the harmonica up and begins playing the harmonica while pausing to speak to the camera."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "17709",
+      "base_margin": -0.1754,
+      "prompt": "The video starts with several people playing shuffleboard on a shuffleboard court. One person",
+      "gold_cont": " makes a shot with a black puck.",
+      "wrong_cont": " serves the ball as the other steps around the table and hits the ball up and down."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "62666",
+      "base_margin": -0.1819,
+      "prompt": "He free - falls hundreds of feet towards a river, then gets whipped back up by the heavy - duty elastic. Waving his arms, someone",
+      "gold_cont": " swings back and forth beneath the giant, curved bridge supports.",
+      "wrong_cont": " fills the chamber with a graceful smile."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "31098",
+      "base_margin": -0.1878,
+      "prompt": "Three small boards are fix on the ground, suddenly and arrow hits one board. People gather on a road, then a old man",
+      "gold_cont": " gives a white box to a man dressed in white clothes.",
+      "wrong_cont": " in a green suit walks up and overturns a tree."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "30376",
+      "base_margin": -0.1964,
+      "prompt": "Cherleader team wearing purple uniforms are doing a choreography on the middle of a wooden court. a lot of people",
+      "gold_cont": " are sitting on stands around the court.",
+      "wrong_cont": " are standing on the ground watching."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "69919",
+      "base_margin": -0.2134,
+      "prompt": "He is playing a set of bagpipes while wearing a kilt. He",
+      "gold_cont": " continues to play, not moving.",
+      "wrong_cont": " lets go of the hammer, lays it down on the ground."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "56748",
+      "base_margin": -0.214,
+      "prompt": "Someone collects the coin and tugs his son away. Someone",
+      "gold_cont": " hurries down a sidewalk and briefly stops for someone to catch up.",
+      "wrong_cont": " turns back to the window."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "30923",
+      "base_margin": -0.2298,
+      "prompt": "Someone crawls through the air duct as more water weighs down the spoon. Reaching a grated cover, she",
+      "gold_cont": " peers down at a male prisoner asleep in his cell.",
+      "wrong_cont": " opens the door above them."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "65188",
+      "base_margin": -0.2434,
+      "prompt": "A woman is seen putting her hair up in a pony tail with a man watching her on the side. She then",
+      "gold_cont": " plays the piano while smiling and the man continuing to watch her.",
+      "wrong_cont": " begins rubbing her hands up and down her chest and looking back to the camera."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "1075",
+      "base_margin": -0.2482,
+      "prompt": "Someone marches off into the night. Someone",
+      "gold_cont": " catches his breath and turns to someone.",
+      "wrong_cont": " checks the rearview mirror."
+    },
+    {
+      "task": "swag_discovery",
+      "id": "8001",
+      "base_margin": -0.2686,
+      "prompt": "A woman comes onto the screen and introduces a fitness video. She",
+      "gold_cont": " shows herself teaching a spin class with several other students.",
+      "wrong_cont": " puts the contact lens over her eye."
+    }
+  ],
+  "test": [
+    {
+      "task": "swag_confirmation",
+      "id": "9763",
+      "base_margin": -0.0145,
+      "prompt": "Team mates are seen walking out onto a field surrounded by dozens of people and stand ready over a rope holding their arms up. The men then",
+      "gold_cont": " pull the rope against another team and end by falling down.",
+      "wrong_cont": " start to cheer on the routine as they take turns on the try and win the game."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "9191",
+      "base_margin": -0.0191,
+      "prompt": "Horrified, people stand open - mouthed. Someone",
+      "gold_cont": " turns to his people.",
+      "wrong_cont": " looks down at the guests."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "34978",
+      "base_margin": -0.0351,
+      "prompt": "And the saucer is there, embedded in the earth, tipped off - kilter in a mound of debris. A hatch",
+      "gold_cont": " comes up.",
+      "wrong_cont": " opens and a sun fills the sky."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "33503",
+      "base_margin": -0.0462,
+      "prompt": "The man then holds a gun up to her nose and pierces her nose. A woman",
+      "gold_cont": " plays with the girls hair while speaking to the girl and showing off her nose piercing.",
+      "wrong_cont": " tosses an object on the wooden floor and collapses."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "7785",
+      "base_margin": -0.0575,
+      "prompt": "People are standing on a field of grass. A man",
+      "gold_cont": " picks up a long pole and starts running down a track.",
+      "wrong_cont": " falls on a rock."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "68080",
+      "base_margin": -0.0807,
+      "prompt": "A woman applies an ink pattern to the man's body. The man",
+      "gold_cont": " lays on his side as the woman tattoos over the ink pattern.",
+      "wrong_cont": " takes the handkerchief out and wipes it on your face."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "36479",
+      "base_margin": -0.0868,
+      "prompt": "Once all the curlers out she pulls her hair to her left side and begins clipping and styling her hair. The woman once again",
+      "gold_cont": " shows her hairstyle from different angles and never shows her face.",
+      "wrong_cont": " wears a pair of polish and begins brushing her long hair."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "63924",
+      "base_margin": -0.0931,
+      "prompt": "Two males play table tennis in a small room. Another man",
+      "gold_cont": " walks in the background.",
+      "wrong_cont": " is disheveled and moving back and forth behind him."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "52305",
+      "base_margin": -0.0994,
+      "prompt": "A young man with Downs Syndrome bowls. Another young man",
+      "gold_cont": " throws a bowling ball.",
+      "wrong_cont": " stands in front of a ping pong table."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "57481",
+      "base_margin": -0.1266,
+      "prompt": "A man is on a field in front of spectators. He",
+      "gold_cont": " spins and throws a ball for distance.",
+      "wrong_cont": " uses a lasso to remove some of the long poles."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "13615",
+      "base_margin": -0.1315,
+      "prompt": "Someone steps out of a convertible car and falls. Someone",
+      "gold_cont": " helps his friend stand.",
+      "wrong_cont": " sees someone driving someone's car."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "29163",
+      "base_margin": -0.1528,
+      "prompt": "A man is paddle boarding in choppy water. A woman",
+      "gold_cont": " is talking to the camera.",
+      "wrong_cont": " is sitting in front of a big moving boat holding a bow in the sea."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "41567",
+      "base_margin": -0.1668,
+      "prompt": "A man steps up to a set of uneven bars while a man does flips behind him and begins performing a gymnastics routine. The man",
+      "gold_cont": " flips and spins himself around on the bars and ends by jumping down and waving his hands up.",
+      "wrong_cont": " dismounts and lands on the mat."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "9712",
+      "base_margin": -0.1743,
+      "prompt": "A camera pans over a roof and shows several people working and a man being interviewed. A man",
+      "gold_cont": " sprays down a roof and shows the product used several times and the top of the roof.",
+      "wrong_cont": " is seen grinding down the snow of a roof while the camera captures their movements."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "11435",
+      "base_margin": -0.191,
+      "prompt": "Someone moistens the cloth and starts to clean her neck. He",
+      "gold_cont": " looks around for a moment.",
+      "wrong_cont": " punches her in the face and her face is bloody."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "60732",
+      "base_margin": -0.1977,
+      "prompt": "A girl wearing a white coat with hood is next to man and a woman on side of a pool table. Then, the girl walks and takes off the coat, then she",
+      "gold_cont": " takes a cue stick and bend on front two men.",
+      "wrong_cont": " puts it on a pair of thirtyish black gloves and on stripes, then protect her with a stick."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "29694",
+      "base_margin": -0.2039,
+      "prompt": "A person sitting down at a wooden table grabs a black piece of square cloth and begins placing objects on it. After, a brown suede shoe appears and the man",
+      "gold_cont": " begins cleaning it with a small white brick.",
+      "wrong_cont": " begins talking to the camera."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "6726",
+      "base_margin": -0.228,
+      "prompt": "The senior police officer is brought up by the chill directness of it. He",
+      "gold_cont": " looks at someone and the principal secretary for a moment in uncertainty.",
+      "wrong_cont": " produces a gun and recoils in impact."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "70851",
+      "base_margin": -0.2349,
+      "prompt": "Someone smiles as he gazes down at the dolphins behind them a crew member hand a teacup to someone. He",
+      "gold_cont": " sips his drink while gazing out to sea.",
+      "wrong_cont": " takes a deep breath and leans his forehead against hers."
+    },
+    {
+      "task": "swag_confirmation",
+      "id": "50137",
+      "base_margin": -0.2502,
+      "prompt": "A man talks to the camera from a kitchen. The man",
+      "gold_cont": " demonstrates sharpening a knife with several sharpening tools.",
+      "wrong_cont": " shows how to blow dry a hair."
+    }
+  ]
+}
