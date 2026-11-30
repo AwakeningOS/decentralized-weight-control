@@ -211,9 +211,14 @@ def controller(obs, h, weights):
     return h, .35 * drift.tanh(), .02 + .50 * sigma.sigmoid(), (pull + 2).sigmoid(), (.8 * gear.tanh()).exp()
 
 
+ABLATIONS = ("none", "no-coupling", "no-local-features", "no-rollback")
+
+
 @torch.no_grad()
-def reflex(clean, weights):
+def reflex(clean, weights, ablation="none"):
     static = clean.static.expand(len(weights[0]), -1, -1)
+    if ablation == "no-local-features":
+        static = torch.zeros_like(static)
     shape = static.shape[:2]
     obs = torch.cat((static, static.new_zeros(*shape, 10)), -1)
     h, drift, _, _, gear = controller(obs, static.new_zeros(*shape, MEM_DIM), weights)
@@ -230,31 +235,47 @@ class Search:
 
 
 @torch.no_grad()
-def guided(body, p, clean, baseline, theta, noise):
-    """noise contains exactly B-1 samples. Retain clean when all proposals lose."""
+def guided(body, p, clean, baseline, theta, noise, ablation="none"):
+    """noise contains exactly B-1 samples. Retain clean when all proposals lose (unless no-rollback)."""
     weights = unpack(theta)
-    w, h = reflex(clean, weights)
+    w, h = reflex(clean, weights, ablation=ablation)
     best = torch.zeros_like(w)
     best_nll = dist = baseline.expand(len(w))
     prev_dw = w
     first_kl = body.anchor_kl(clean.directions, w)
     static = clean.static.expand(len(w), -1, -1)
+    if ablation == "no-local-features":
+        static = torch.zeros_like(static)
     for step in range(len(noise) + 1):
         if step:
             def broadcast(s):
                 return s[:, None].expand_as(w)
 
-            moves = prev_dw.reshape(len(w), -1, 3).abs().mean(-1)
-            pulses = h[:, :, 0].reshape(len(w), -1, 3).mean(-1)
-            wave = [s.repeat_interleave(3, -1) for s in
-                    (F.pad(moves[:, :-1], (1, 0)), F.pad(pulses[:, :-1], (1, 0)),
-                     F.pad(moves[:, 1:], (0, 1)))]
-            dynamic = torch.stack((best * .5, w - best, prev_dw, broadcast((delta * 10).clamp(-2, 2)),
-                                   broadcast(((dist - best_nll) * 10).clamp(0, 2)),
+            if ablation == "no-coupling":
+                wave = [torch.zeros_like(w)] * 3
+            else:
+                moves = prev_dw.reshape(len(w), -1, 3).abs().mean(-1)
+                pulses = h[:, :, 0].reshape(len(w), -1, 3).mean(-1)
+                wave = [s.repeat_interleave(3, -1) for s in
+                        (F.pad(moves[:, :-1], (1, 0)), F.pad(pulses[:, :-1], (1, 0)),
+                         F.pad(moves[:, 1:], (0, 1)))]
+            if ablation == "no-rollback":
+                best_feat = torch.zeros_like(w)
+                diff_best = torch.zeros_like(w)
+                gap_best = torch.zeros_like(w)
+            else:
+                best_feat = best * .5
+                diff_best = w - best
+                gap_best = broadcast(((dist - best_nll) * 10).clamp(0, 2))
+            dynamic = torch.stack((best_feat, diff_best, prev_dw, broadcast((delta * 10).clamp(-2, 2)),
+                                   gap_best,
                                    torch.full_like(w, -1 + 2 * step / len(noise)),
                                    broadcast((first_kl * 5).clamp(0, 4)), *wave), -1)
             h, drift, sigma, pull, gear = controller(torch.cat((static, dynamic), -1), h, weights)
-            new = ((1 - pull) * w + pull * best + gear * drift + sigma * noise[step - 1]).clamp(-2.5, 2.5)
+            if ablation == "no-rollback":
+                new = (w + gear * drift + sigma * noise[step - 1]).clamp(-2.5, 2.5)
+            else:
+                new = ((1 - pull) * w + pull * best + gear * drift + sigma * noise[step - 1]).clamp(-2.5, 2.5)
             prev_dw, w = new - w, new
         nll = body.score(p.gold, p.cut, clean.directions, w)
         if step == 0:
@@ -263,7 +284,24 @@ def guided(body, p, clean, baseline, theta, noise):
         accept = nll < best_nll
         best = torch.where(accept[:, None], w, best)
         best_nll = torch.where(accept, nll, best_nll)
+    if ablation == "no-rollback":
+        return Search(w, nll, first_nll, first_kl, body.anchor_kl(clean.directions, w))
     return Search(best, best_nll, first_nll, first_kl, body.anchor_kl(clean.directions, best))
+
+
+@torch.no_grad()
+def spsa_search(body, p, clean, noise, step=0.5, perturb=0.2):
+    """Matched-budget two-point SPSA in the exact same rank-3 subspace (B = len(noise) queries)."""
+    w = torch.zeros_like(noise[0])
+    pairs = len(noise) // 2
+    for i in range(pairs):
+        d = torch.where(noise[2 * i] >= 0, 1.0, -1.0)
+        lp = body.score(p.gold, p.cut, clean.directions, (w + perturb * d).clamp(-2.5, 2.5))
+        lm = body.score(p.gold, p.cut, clean.directions, (w - perturb * d).clamp(-2.5, 2.5))
+        grad_scale = ((lp - lm) / (2.0 * perturb))[:, None]
+        w = (w - step * grad_scale * d).clamp(-2.5, 2.5)
+    final_nll = body.score(p.gold, p.cut, clean.directions, w)
+    return w, final_nll
 
 
 @torch.no_grad()
@@ -329,10 +367,11 @@ def es_generation(body, rows, theta, adam, rng, args):
         p = problem(row, body.device)
         clean = body.capture(p.gold[:, :p.cut])
         baseline = body.score(p.gold, p.cut)
-        w1_sq = reflex(clean, unpack(candidates))[0].square().mean(1)
+        w1_sq = reflex(clean, unpack(candidates), ablation=args.ablate)[0].square().mean(1)
         paired = torch.randn(args.steps - 1, args.pop_pairs, body.num_joints,
                              generator=rng, device=body.device)
-        result = guided(body, p, clean, baseline, candidates, torch.cat((paired, paired), 1))
+        result = guided(body, p, clean, baseline, candidates, torch.cat((paired, paired), 1),
+                        ablation=args.ablate)
         reward += (args.reflex_weight * (baseline - result.first_nll)
                    + args.guided_weight * (baseline - result.best_nll)
                    - args.pain_weight * (result.first_kl + 0.5 * result.best_kl)
@@ -358,7 +397,7 @@ def evaluate(body, theta, holdout, swag, budgets, args):
     for idx, row in enumerate(holdout):
         p = problem(row, body.device)
         clean = body.capture(p.gold[:, :p.cut])
-        pose, _ = reflex(clean, unpack(theta))
+        pose, _ = reflex(clean, unpack(theta), ablation=args.ablate)
         base = body.score(p.gold, p.cut)
         drop = base - body.score(p.gold, p.cut, clean.directions, pose)
         kl = body.anchor_kl(clean.directions, pose)
@@ -368,7 +407,7 @@ def evaluate(body, theta, holdout, swag, budgets, args):
         held_metrics.append(torch.stack((drop[0], (drop[0] > 0).float(), kl[0])))
         if idx < min(16, len(holdout)):
             h_noise = torch.randn(9, 2, body.num_joints, device=body.device, generator=hold_rng)
-            g_res = guided(body, p, clean, base, theta.expand(2, -1), h_noise)
+            g_res = guided(body, p, clean, base, theta.expand(2, -1), h_noise, ablation=args.ablate)
             held_b10.append(torch.stack(((base - g_res.best_nll).mean(), g_res.best_kl.mean())))
     held_mean = torch.stack(held_metrics).mean(0).tolist()
     hold = dict(zip(("nll_drop", "improved_fraction", "anchor_kl"), held_mean))
@@ -379,7 +418,7 @@ def evaluate(body, theta, holdout, swag, budgets, args):
     rng = torch.Generator(device=body.device).manual_seed(args.seed + 1)
     for p in swag:
         clean = body.capture(p.gold[:, :p.cut])
-        pose, _ = reflex(clean, unpack(theta))
+        pose, _ = reflex(clean, unpack(theta), ablation=args.ablate)
         baseline = body.score(p.gold, p.cut)
         init_margin = body.score(p.wrong, p.cut) - baseline
 
@@ -395,7 +434,8 @@ def evaluate(body, theta, holdout, swag, budgets, args):
         # Fixed bank across horizons and checkpoints for paired comparisons.
         noise = torch.randn(30, args.trials, body.num_joints, device=body.device, generator=rng)
         for b in budgets:
-            result = guided(body, p, clean, baseline, theta.expand(args.trials, -1), noise[1:b])
+            result = guided(body, p, clean, baseline, theta.expand(args.trials, -1), noise[1:b],
+                            ablation=args.ablate)
             record(f"guided_B{b}", result.best_w, result.best_nll, result.best_kl)
             pose, nll = hill_climb(body, p, clean, baseline, noise[:b], args.hill_step)
             record(f"hill_B{b}", pose, nll, body.anchor_kl(clean.directions, pose))
@@ -456,7 +496,8 @@ def train(body, data, swag, args):
             "param_groups": adam.state_dict()["param_groups"],
         }
         payload = dict(theta=theta.cpu(), adam=adam_cpu, generation=gen, selection_score=score,
-                       best_score=best_next, evaluation=report, sources=SOURCES, revision=v4.REVISION,
+                       best_score=best_next, ablation=args.ablate, evaluation=report,
+                       sources=SOURCES, revision=v4.REVISION,
                        settings={k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()})
         if score > best_score:
             torch.save(payload, args.out_dir / "best.pt")
@@ -486,6 +527,8 @@ def parse_args(argv=None):
     ap.add_argument("--pain-weight", type=float, default=.5)
     ap.add_argument("--lr", type=float, default=.02)
     ap.add_argument("--sigma", type=float, default=.05)
+    ap.add_argument("--ablate", choices=ABLATIONS, default="none",
+                    help="Unified ablation mode on identical 504-DoF subspace and data.")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args(argv)
     if min(args.generations, args.problems_per_gen, args.pop_pairs, args.steps,
@@ -589,6 +632,13 @@ def cpu_smoke_test():
             train(body, data, [p], resumed_args)
             resumed = torch.load(Path(tmp) / "final.pt", weights_only=True)
             assert resumed["generation"] == 3 and not torch.equal(resumed["theta"], final["theta"])
+            assert resumed["ablation"] == "none"
+        # Verify all 3 ablations + matched-budget Two-Point SPSA
+        for ab in ("no-coupling", "no-local-features", "no-rollback"):
+            r_ab = guided(body, p, clean, baseline, theta.expand(2, -1), noise[1:], ablation=ab)
+            assert torch.isfinite(r_ab.best_nll).all() and torch.isfinite(r_ab.best_w).all()
+        pose_spsa, nll_spsa = spsa_search(body, p, clean, noise)
+        assert torch.allclose(body.score(p.gold, p.cut, clean.directions, pose_spsa), nll_spsa, atol=1e-6)
     assert all(torch.equal(w, original) for w, original in zip(model.parameters(), before))
     assert all(not m._forward_hooks and not m._forward_pre_hooks for m in model.modules())
     print("CPU smoke test passed: deterministic axes and reflex, 10/10 gold queries, anchor KL, "
