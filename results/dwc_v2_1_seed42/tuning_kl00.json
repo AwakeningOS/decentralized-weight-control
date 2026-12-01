@@ -1,0 +1,92 @@
+{
+  "es_radius": 0.5,
+  "spsa_step": 0.5,
+  "spsa_perturb": 0.2,
+  "items": 60,
+  "ids_sha256": "c0e836ecebe4fd79df20a4b5648ab852cdb4cf13cc1354f9638d6d4f4adf31dd",
+  "budgets": [
+    10,
+    20
+  ],
+  "trials": 2,
+  "kl_penalty": 0.0,
+  "grid_scores": [
+    {
+      "settings": [
+        0.1
+      ],
+      "verifier_score": 2.866046193862955,
+      "flip_rate": 0.26666666666666666,
+      "margin_gain": 2.866046193862955,
+      "anchor_kl": 0.055684163646462066
+    },
+    {
+      "settings": [
+        0.2
+      ],
+      "verifier_score": 4.039911984279752,
+      "flip_rate": 0.30833333333333335,
+      "margin_gain": 4.039911984279752,
+      "anchor_kl": 0.16442645530526837
+    },
+    {
+      "settings": [
+        0.35
+      ],
+      "verifier_score": 5.177325483287374,
+      "flip_rate": 0.325,
+      "margin_gain": 5.177325483287374,
+      "anchor_kl": 0.3782194933543603
+    },
+    {
+      "settings": [
+        0.5
+      ],
+      "verifier_score": 5.614986898005009,
+      "flip_rate": 0.325,
+      "margin_gain": 5.614986898005009,
+      "anchor_kl": 0.9912959196294348
+    },
+    {
+      "settings": [
+        0.25,
+        0.1
+      ],
+      "verifier_score": 5.599670286724964,
+      "flip_rate": 0.3,
+      "margin_gain": 5.599670286724964,
+      "anchor_kl": 3.2689889203136167
+    },
+    {
+      "settings": [
+        0.25,
+        0.2
+      ],
+      "verifier_score": 5.990054384370645,
+      "flip_rate": 0.32916666666666666,
+      "margin_gain": 5.990054384370645,
+      "anchor_kl": 2.7331392035509148
+    },
+    {
+      "settings": [
+        0.5,
+        0.1
+      ],
+      "verifier_score": 5.555432987834016,
+      "flip_rate": 0.37083333333333335,
+      "margin_gain": 5.555432987834016,
+      "anchor_kl": 3.943541336711496
+    },
+    {
+      "settings": [
+        0.5,
+        0.2
+      ],
+      "verifier_score": 6.05478242735068,
+      "flip_rate": 0.375,
+      "margin_gain": 6.05478242735068,
+      "anchor_kl": 3.2401426017827664
+    }
+  ],
+  "data_sha256": "7e3faad467f9a5f062ad30dbe5d6e1e40308c4c14346bcb36ad9ab3e6a691fab"
+}

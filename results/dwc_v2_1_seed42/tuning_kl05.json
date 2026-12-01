@@ -1,0 +1,92 @@
+{
+  "es_radius": 0.5,
+  "spsa_step": 0.25,
+  "spsa_perturb": 0.2,
+  "items": 60,
+  "ids_sha256": "c0e836ecebe4fd79df20a4b5648ab852cdb4cf13cc1354f9638d6d4f4adf31dd",
+  "budgets": [
+    10,
+    20
+  ],
+  "trials": 2,
+  "kl_penalty": 0.5,
+  "grid_scores": [
+    {
+      "settings": [
+        0.1
+      ],
+      "verifier_score": 2.844693828680708,
+      "flip_rate": 0.2625,
+      "margin_gain": 2.864129521573583,
+      "anchor_kl": 0.03887144652350495
+    },
+    {
+      "settings": [
+        0.2
+      ],
+      "verifier_score": 3.977048074097062,
+      "flip_rate": 0.30416666666666664,
+      "margin_gain": 4.037596333647768,
+      "anchor_kl": 0.12109659233440956
+    },
+    {
+      "settings": [
+        0.35
+      ],
+      "verifier_score": 5.039077525415148,
+      "flip_rate": 0.325,
+      "margin_gain": 5.187779985119899,
+      "anchor_kl": 0.29740495843191944
+    },
+    {
+      "settings": [
+        0.5
+      ],
+      "verifier_score": 5.128573318198323,
+      "flip_rate": 0.31666666666666665,
+      "margin_gain": 5.415912983566523,
+      "anchor_kl": 0.5746793903720876
+    },
+    {
+      "settings": [
+        0.25,
+        0.1
+      ],
+      "verifier_score": 4.280957476375624,
+      "flip_rate": 0.3125,
+      "margin_gain": 5.300835110371311,
+      "anchor_kl": 2.03975533330425
+    },
+    {
+      "settings": [
+        0.25,
+        0.2
+      ],
+      "verifier_score": 4.804970807473485,
+      "flip_rate": 0.32083333333333336,
+      "margin_gain": 5.759361522768935,
+      "anchor_kl": 1.9087815201065192
+    },
+    {
+      "settings": [
+        0.5,
+        0.1
+      ],
+      "verifier_score": 4.13989090975374,
+      "flip_rate": 0.35,
+      "margin_gain": 5.353481734295686,
+      "anchor_kl": 2.427181718611003
+    },
+    {
+      "settings": [
+        0.5,
+        0.2
+      ],
+      "verifier_score": 4.603777023218572,
+      "flip_rate": 0.36666666666666664,
+      "margin_gain": 5.779324200873574,
+      "anchor_kl": 2.351094346648703
+    }
+  ],
+  "data_sha256": "7e3faad467f9a5f062ad30dbe5d6e1e40308c4c14346bcb36ad9ab3e6a691fab"
+}
