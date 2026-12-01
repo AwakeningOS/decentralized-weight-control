@@ -123,7 +123,7 @@ def iter_benchmark_candidates(benchmark, official_test_only=False):
             if ans not in labels:
                 continue
             g = labels.index(ans)
-            prompt = f"Question: {row['question_stem']}\nAnswer:"
+            prompt = row["question_stem"]
             yield f"obqa_{row['id']}", prompt, g, [" " + t for t in texts]
     else:
         raise ValueError(f"Unknown benchmark: {benchmark}")
