@@ -164,7 +164,7 @@ def run_model(model_key, model_id, revision, swag_data, theta_trained, device, t
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--ckpt", type=Path, default=Path("results/v5_intrinsic_run1/best.pt"))
+    ap.add_argument("--ckpt", type=Path, default=Path("results/dwc_seed42/best.pt"))
     ap.add_argument("--swag-json", type=Path, default=Path("data/swag_near_boundary_20.json"))
     ap.add_argument("--out-json", type=Path, default=Path("results/v5_paper_eval_suite.json"))
     ap.add_argument("--trials", type=int, default=8)
@@ -179,8 +179,7 @@ def main():
     theta_trained = ckpt["theta"].reshape(v5.NUM_PARAMS).to(device=device, dtype=torch.float32)
     swag_data = json.loads(args.swag_json.read_text())
 
-    local_minicpm = Path("/mnt/experiments/MINICPM5_1B_NATURAL_V22_20261125/model") / v4.REVISION
-    minicpm_src = str(local_minicpm) if local_minicpm.is_dir() else "openbmb/MiniCPM5-1B-Base"
+    minicpm_src = str(v4.SNAPSHOT) if v4.SNAPSHOT.is_dir() else "openbmb/MiniCPM5-1B-Base"
 
     report = dict(
         checkpoint=str(args.ckpt),

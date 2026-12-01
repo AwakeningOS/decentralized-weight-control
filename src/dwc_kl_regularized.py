@@ -3,6 +3,7 @@ Trains a shared local controller using antithetic Evolution Strategies (ES).
 """
 import argparse
 import json
+import os
 import random
 import time
 from dataclasses import dataclass
@@ -25,7 +26,8 @@ ANCHORS = (
     "After reading the letter twice, the young musician decided to",
 )
 REVISION = "777abd79fbb0d0d60c7c7b6d69d3f2c904b2f987"
-SNAPSHOT = Path("/mnt/experiments/MINICPM5_1B_NATURAL_V22_20261125/model") / REVISION
+SNAPSHOT = Path(os.environ.get("DWC_MINICPM_DIR", Path.home() / ".cache/huggingface/hub"
+                               / "models--openbmb--MiniCPM5-1B-Base/snapshots" / REVISION))
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
 IN_DIM, MEM_DIM, HIDDEN_DIM = 11, 6, 14
@@ -45,7 +47,7 @@ def unpack(theta_pop):
                  for block, shape in zip(theta_pop.split(SIZES, dim=1), SHAPES))
 
 
-class CentipedeBody(v3.CentipedeBody):
+class AnchorRegularizedProjections(v3.DepthCoupledProjections):
     """Use the target prompt's axes and candidate pose on independent anchor text."""
 
     @torch.no_grad()
@@ -122,7 +124,7 @@ def rollout(body, gold, cut, clean, theta_pop, signs, noise, cfg):
     gear_sum = torch.zeros_like(dist)
 
     for step_idx, step_noise in enumerate(noise.unbind(dim=0)):
-        # Inter-segment centipede wave coupling along segment chain 0..M-1
+        # Messages between adjacent modules in projection order.
         seg_move = prev_dw.view(pop, segs, rank).abs().mean(dim=-1)  # [pop, segs]
         seg_pulse = h[:, :, 0].view(pop, segs, rank).mean(dim=-1)    # [pop, segs]
 
@@ -237,7 +239,8 @@ def evaluate(body, problems, theta, cfg, seed=2026):
 
 
 @torch.no_grad()
-def train_centipede(body, train_problems, test_problems, cfg, init_theta=None, start_stage=1, save_dir=".", zero_shot_every=5):
+def train_anchor_regularized(body, train_problems, test_problems, cfg, init_theta=None, start_stage=1, save_dir=".",
+                             zero_shot_every=5):
     save_path = Path(save_dir)
     save_path.mkdir(parents=True, exist_ok=True)
 
@@ -282,7 +285,7 @@ def train_centipede(body, train_problems, test_problems, cfg, init_theta=None, s
             "cfg": vars(cfg),
             "zero_shot": zs_summary,
         }
-        out = save_path / f"centipede_v4_pain_{tag}.pt"
+        out = save_path / f"anchor_regularized_{tag}.pt"
         tmp = out.with_suffix(".tmp")
         torch.save(payload, tmp)
         tmp.replace(out)
@@ -293,7 +296,7 @@ def train_centipede(body, train_problems, test_problems, cfg, init_theta=None, s
         init_wrong = body.score(problem.wrong, problem.cut)
         init_margin_val = float((init_wrong - clean.nll).item())
         print(
-            f"\n=== [Centipede V4 | {body.num_joints} joints] Stage {stage}/{len(train_problems)} | id={problem.qid} | init_margin={init_margin_val:+.4f} ===",
+            f"\n=== [Anchor-regularized | {body.num_joints} coefficients] Stage {stage}/{len(train_problems)} | id={problem.qid} | init_margin={init_margin_val:+.4f} ===",
             flush=True,
         )
         start = time.monotonic()
@@ -371,12 +374,12 @@ def train_centipede(body, train_problems, test_problems, cfg, init_theta=None, s
 
         save_ckpt("latest", stage, dict(mean_anchor_kl=mean_kl, max_anchor_kl=peak_kl))
         if stage % zero_shot_every == 0 or stage == len(train_problems):
-            print(f"\n--- [Centipede V4 Zero-Shot Check @ Stage {stage}] ---", flush=True)
+            print(f"\n--- [Anchor-regularized zero-shot check at stage {stage}] ---", flush=True)
             zs = evaluate(body, test_problems, theta, cfg, seed=2026)
             if zs["flip_rate"] > best_zs_flip:
                 best_zs_flip = zs["flip_rate"]
                 save_ckpt("best", stage, zs, zs)
-                print(f"*** New BEST Centipede V4 zero-shot flip_rate={best_zs_flip:.1%} saved! ***", flush=True)
+                print(f"*** Anchor-regularized best zero-shot flip_rate={best_zs_flip:.1%} saved ***", flush=True)
 
     return theta
 
@@ -403,7 +406,7 @@ def cpu_smoke_test():
     model.model = TinyBackbone()
     model.lm_head = nn.Linear(16, 37, bias=False, device=device)
     before = {name: t.clone() for name, t in model.state_dict().items()}
-    body = CentipedeBody(model)
+    body = AnchorRegularizedProjections(model)
 
     def problem(name, prompt, gold, wrong):
         return v3.Problem(name, 0.0, torch.tensor([prompt + gold], device=device),
@@ -474,9 +477,9 @@ def cpu_smoke_test():
 
         cfg = Settings(steps=3, pop_pairs=2, max_gens_per_stage=1, trials=2)
         with TemporaryDirectory() as tmp:
-            theta = train_centipede(body, stages, held_out, cfg, save_dir=tmp)
+            theta = train_anchor_regularized(body, stages, held_out, cfg, save_dir=tmp)
             for tag in ("latest", "best"):
-                path = Path(tmp) / f"centipede_v4_pain_{tag}.pt"
+                path = Path(tmp) / f"anchor_regularized_{tag}.pt"
                 ckpt = torch.load(path, map_location=device, weights_only=True)
                 assert torch.equal(ckpt["theta"], theta) and torch.isfinite(theta).all()
                 assert ckpt["stage"] == ckpt["es_updates"] == 2
@@ -528,7 +531,7 @@ def main():
     tokenizer = AutoTokenizer.from_pretrained(source, **options)
     model = AutoModelForCausalLM.from_pretrained(source, torch_dtype=dtype,
                                                  attn_implementation="sdpa", **options).to(device)
-    body = CentipedeBody(model)
+    body = AnchorRegularizedProjections(model)
     try:
         anchors = [tokenizer.encode(prompt, add_special_tokens=True) for prompt in ANCHORS]
         body.prepare_anchors(anchors)
@@ -538,7 +541,7 @@ def main():
                        kl_every=args.kl_every, pain_weight=args.pain_weight, peak_pain_weight=args.peak_pain_weight)
         print(f"{source} | {device} {dtype} | {body.num_segments} segments x {body.rank} joints | "
               f"{NUM_PARAMS} controller parameters | {len(train)} stages")
-        train_centipede(body, train, test, cfg, save_dir=args.save_dir)
+        train_anchor_regularized(body, train, test, cfg, save_dir=args.save_dir)
     finally:
         body.close()
 

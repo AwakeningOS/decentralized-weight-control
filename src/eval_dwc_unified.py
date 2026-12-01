@@ -247,7 +247,7 @@ def eval_suite_on_problems(body, problems, checkpoints, theta_untrained, budgets
     def push(key, vec):
         per_item.setdefault(key, []).append(vec.cpu().tolist())
 
-    for p in problems:
+    for idx, p in enumerate(problems, 1):
         clean = body.capture(p.gold[:, :p.cut])
         baseline = body.score(p.gold, p.cut)
         init_margin = body.score(p.wrong, p.cut) - baseline
@@ -284,6 +284,8 @@ def eval_suite_on_problems(body, problems, checkpoints, theta_untrained, budgets
                     rc = dwc.guided(body, p, clean, baseline, theta_c.expand(trials, -1),
                                     noise[1:b], ablation=ab_c)
                     score_pose(f"{name}_B{b}", rc.best_w, rc.best_nll, rc.best_kl)
+        if idx % 50 == 0 or idx == len(problems):
+            print(f"     progress: {idx}/{len(problems)} items", flush=True)
 
     summary = {}
     for key, rows in per_item.items():
@@ -443,6 +445,9 @@ def main():
             # Tier 1: Official full-split B=0 evaluation
             t1_entry = out["tier1_official_b0"].setdefault(mkey, {"segments": body.num_segments, "dof": body.num_joints})
             for bench in args.tier1_benchmarks:
+                if bench in t1_entry:
+                    print(f"  == [Tier1 B=0 | {mkey} | {bench}] already saved ({t1_entry[bench]['items']} items), skipping", flush=True)
+                    continue
                 lim = args.tier1_hellaswag_limit if bench == "hellaswag" else None
                 print(f"  -> [Tier1 B=0 | {mkey} | {bench}] limit={lim or 'ALL'} ...", flush=True)
                 tb = time.monotonic()
@@ -454,6 +459,9 @@ def main():
             # Tier 2: Paired scalar-feedback evaluation (N=200 per benchmark)
             t2_entry = out["tier2_guided"].setdefault(mkey, {"segments": body.num_segments, "dof": body.num_joints})
             for bench in args.tier2_benchmarks:
+                if bench in t2_entry:
+                    print(f"  == [Tier2 Guided | {mkey} | {bench}] already saved ({t2_entry[bench]['items']} items), skipping", flush=True)
+                    continue
                 if bench == "swag20":
                     if mkey != "minicpm5_1b":
                         continue
@@ -463,10 +471,12 @@ def main():
                 else:
                     probs = select_misclassified(body, tok, bench, limit=args.n_items)
                     b_list = (10,) if mkey != "minicpm5_1b" else tuple(args.budgets)
-                print(f"  -> [Tier2 Guided | {mkey} | {bench}] {len(probs)} items, budgets={b_list} ...", flush=True)
+                t2_ckpts = (ckpts_dev if mkey == "minicpm5_1b"
+                            else {k: v for k, v in ckpts_dev.items() if not k.startswith("ab_")})
+                print(f"  -> [Tier2 Guided | {mkey} | {bench}] {len(probs)} items, budgets={b_list}, ckpts={list(t2_ckpts.keys())} ...", flush=True)
                 tb = time.monotonic()
                 t2_entry[bench] = eval_suite_on_problems(
-                    body, probs, ckpts_dev, theta_untr, budgets=b_list, trials=args.trials
+                    body, probs, t2_ckpts, theta_untr, budgets=b_list, trials=args.trials
                 )
                 t2_entry[bench]["elapsed_sec"] = round(time.monotonic() - tb, 1)
                 atomic_write_json(args.out_json, out)

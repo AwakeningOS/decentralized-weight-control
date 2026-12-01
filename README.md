@@ -1,19 +1,23 @@
 # Decentralized Weight Control (`decentralized-weight-control`)
 
-> **Applying decentralized modular continuous control directly to frozen LLM weight space — zero backpropagation, zero manual layer selection, zero-shot cross-architecture transfer.**
+Shared low-rank policies for derivative-free test-time adaptation of frozen language models.
 
-This repository contains the standalone implementation, datasets, trained checkpoints, raw evaluation logs, and figures for **Decentralized Weight Control (DWC)** — a shared local policy (1,108 parameters) that adapts frozen pretrained language models at test time over prompt-conditioned orthonormal rank-3 weight perturbation subspaces.
+Decentralized Weight Control (DWC) adapts frozen pretrained language models at test time with a shared policy over prompt-conditioned low-rank weight updates. This repository contains the implementation, pinned evaluation splits, DWC-v1 checkpoints, and evaluation results.
+
+## DWC-v2
+
+DWC-v2 uses one prompt-only forward pass to build predictive contrast directions and balance the decision-token projection across three input axes. Its 757-parameter multiplicative policy learns from decision margins and explores 25% of modules per step after the initial proposal. The training and evaluation entry points are `python -m src.dwc_v2_controller` and `python -m src.eval_dwc_v2`. The evaluation fixes the 2,672 Tier 1 items and compares DWC-v2, DWC-v1, Elitist (1+1)-ES, and Two-Point SPSA on the same predictive basis at $B>0$. [Design, run commands, and evaluation criteria](docs/DWC_V2_DESIGN_AND_PLAN.md)
 
 ---
 
-## Method Overview
+## DWC-v1 Method Overview
 
-1. **Prompt-Conditioned Orthonormal Rank-3 Perturbation Basis**: For each target linear module $m \in \{1, \dots, M\}$ (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`), three deterministic input directions (context mean, boundary contrast, token velocity) are extracted from a single prompt forward pass and Gram-Schmidt orthogonalized into $V_m \in \mathbb{R}^{d_{\text{in}} \times 3}$, inducing output directions $U_m = W_m V_m$ (normalized). Test-time adaptation modifies weights via $\Delta W_m = \sum_{k=1}^{3} c_{m,k} u_{m,k} v_{m,k}^\top$.
+1. **Prompt-conditioned rank-3 perturbations.** For each target linear module (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`), the policy uses up to three nonzero orthogonal input directions from one prompt forward pass. Each output direction is the normalized weight image $u_{m,k}=\operatorname{unit}(W_m v_{m,k})$. Test-time adaptation adds $\Delta W_m = \sum_{k=1}^{3} c_{m,k} u_{m,k} v_{m,k}^\top$.
 2. **Shared Modular Local Policy (1,108 params)**: Every linear module runs the exact same lightweight recurrent policy $\pi_\theta$, observing 7-dimensional local state features, 1D depth-wise bidirectional neighbor messages, and scalar feedback. Because $\theta$ is independent of the number of layers or modules $M$, a controller trained on `MiniCPM5-1B` (504 DoF) transfers zero-shot to `Qwen2.5-1.5B` (588 DoF) and `Qwen2.5-3B` (756 DoF) without retraining.
 3. **Elitist Incumbent Rollback**: During scalar-feedback rollouts ($B > 0$), the controller retains the best-scoring coefficient state $c^\star$ and steps relative to the incumbent anchor.
 4. **Two Operating Regimes**:
    - **Zero-Feedback (Label-Free) Test-Time Adaptation ($B=0$)**: A single deterministic policy step using prompt-conditioned local state features alone (no target labels; zeroth-order search baselines such as SPSA and $(1+1)$-ES cannot operate here).
-   - **Scalar-Feedback (Verifier-Guided) Test-Time Control ($B \in \{10, 20, 30\}$)**: Multi-step closed-loop control using scalar target NLL feedback, benchmarked against matched-budget Two-Point SPSA and tuned Elitist $(1+1)$-ES.
+   - **Scalar-feedback test-time control ($B \in \{10,20,30\}$).** The policy receives target NLL feedback. In the legacy unified evaluation, the SPSA baseline scores its final center after the $B$ perturbation queries.
 
 ---
 
@@ -47,7 +51,8 @@ This repository contains the standalone implementation, datasets, trained checkp
 ---
 
 ## Repository Layout
-- `src/dwc_controller.py`: Full DWC implementation (orthonormal rank-3 basis, 7-dim local state features, 1D depth-wise message passing, incumbent rollback, antithetic ES training with full resumable checkpoints).
+- `src/dwc_v2_controller.py`, `src/eval_dwc_v2.py` implement DWC-v2 and the paired two-tier protocol.
+- `src/dwc_controller.py` implements DWC-v1 with frozen prompt axes, seven static features, depth-wise message passing, incumbent rollback, and antithetic ES. Its legacy checkpoints contain the controller parameters and Adam state. Resume reconstructs the random stream from the seed and saved generation.
 - `src/dwc_uncoupled_baseline.py`, `src/dwc_depth_coupled.py`, `src/dwc_kl_regularized.py`: Ablation architectures.
 - `src/zo_baselines.py`: Matched-budget Two-Point SPSA and Elitist $(1+1)$-ES baseline comparisons.
 - `src/eval_dwc_suite.py`: Multi-task and zero-shot cross-architecture evaluation suite.

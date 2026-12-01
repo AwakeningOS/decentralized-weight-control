@@ -1,0 +1,434 @@
+{
+  "schema_version": 1,
+  "parent": {
+    "source_commit": "61c59f96d1607b695f87c69afcb13ad303963be5",
+    "source_sha256": "98846724b886a5d29d137a5648c0e19519fc8fedda251f01b2ec86c9d55c7f0b",
+    "checkpoint": "results/dwc_seed42/best.pt",
+    "checkpoint_sha256": "afd7d5a1e7d393967770e8e39172b2ce35739907568108fba106ca4ac595aa06",
+    "generation": 300,
+    "backbone": [
+      "openbmb/MiniCPM5-1B-Base",
+      "777abd79fbb0d0d60c7c7b6d69d3f2c904b2f987"
+    ],
+    "settings_read_from_checkpoint": {
+      "seed": 42,
+      "generations": 1000,
+      "problems_per_gen": 4,
+      "pop_pairs": 16,
+      "steps": 10,
+      "eval_every": 50,
+      "holdout_items": 64,
+      "trials": 8,
+      "sigma": 0.05,
+      "lr": 0.02
+    },
+    "adam": {
+      "lr": 0.02,
+      "betas": [
+        0.9,
+        0.999
+      ],
+      "eps": 1e-08,
+      "weight_decay": 0
+    }
+  },
+  "current_sources_sha256": {
+    "src/dwc_controller.py": "5330df15d3e97706d05636048c830752a11a65cd9450cd8945281a591815d509",
+    "src/dwc_depth_coupled.py": "b37edb69f71f31fa476d9fe5dfc22bf40cd2e8b327fdadab91bf1839a967a68b",
+    "src/dwc_kl_regularized.py": "9c17fe365c9545fa767553f94919933835c5163f59c48720485d2a931f3d01c3",
+    "src/eval_dwc_suite.py": "59af9856dae4c8072fecbaef60cded7760a0ef7a1b164506b31c4d45f55feaf8",
+    "src/dwc_v2_controller.py": "36d71807b6cb702831a20ab3c7f865c1d7a1b93aba4e65e6ab58820f439b8be8",
+    "src/dwc_v2_data.py": "519d8e3da84bd08fd0e66fe450a77bc0c78da6c8a8a7f8d0d11accad3d30cd92",
+    "src/dwc_v2_training.py": "9ddc7d595b79ed800e64801381638fc48dac1295287ba84b23d77f740f4e9a2e",
+    "src/eval_dwc_v2.py": "6db73022ecdc71d8e3e953653b2438226f43bd77dea1f37c654338175d7b4823",
+    "src/dwc_v2_smoke.py": "f9211beb390da7017e2c6ff645f7eddc30e543d9ddbdb2d10ff64a6343fbf75e"
+  },
+  "comparison_entry_sha256": "824feab8ba487c7690666ea8c656443fec6b6de6a3bbabe69a2e16609adf4df8",
+  "changes": {
+    "architecture": {
+      "before": {
+        "projections_per_layer": 7,
+        "rank": 3,
+        "policy_parameters": 1108,
+        "static_features": 7,
+        "dynamic_features": 10,
+        "memory_dim": 8,
+        "hidden_dim": 16,
+        "output": "unit(W @ V)"
+      },
+      "after": {
+        "projections_per_layer": 7,
+        "rank": 3,
+        "policy_parameters": 757,
+        "tensor_shapes": [
+          [
+            20,
+            16
+          ],
+          [
+            1,
+            16
+          ],
+          [
+            20,
+            16
+          ],
+          [
+            1,
+            16
+          ],
+          [
+            16,
+            5
+          ],
+          [
+            1,
+            5
+          ]
+        ],
+        "static_features": 16,
+        "dynamic_features": 4,
+        "output": "Orthonormalized decision-state gain, winner versus runner-up, and winner versus weighted alternatives",
+        "normalized_final_readout_top_k": 8,
+        "prompt_tail_input_positions": 16,
+        "coefficient_limit": 2.5,
+        "policy_tensor_order": [
+          "W_u",
+          "b_u",
+          "W_v",
+          "b_v",
+          "W_o",
+          "b_o"
+        ],
+        "policy": "Elementwise product of two width-16 tanh transforms with a five-output affine readout",
+        "prompt_frame_sources": [
+          "decision-token state",
+          "prior context mean",
+          "last-step difference"
+        ],
+        "input_rotation": "rank-3 Helmert matrix",
+        "decision_input_projection": "decision-token norm / sqrt(3) on each axis",
+        "scale_per_axis": "0.14 * max(norm(W @ e_0), 0.1 * norm_F(W) / sqrt(d_in), 1e-5)"
+      },
+      "reason": "Balance signed decision-token leverage and represent interactions between uncertainty and local contrast alignment."
+    },
+    "initialization": {
+      "before": {
+        "weight_std": 0.1,
+        "bias": 0,
+        "exploration": "dense Gaussian"
+      },
+      "after": {
+        "weight_std": 0.08,
+        "bias": 0,
+        "initial_pose_limit": 0.35,
+        "exploration": "learned module gate with Gumbel noise and incumbent-local direction trace",
+        "trace_retention": 0.8,
+        "trace_gain_temperature": 0.2,
+        "active_fraction": 0.25,
+        "active_count": "max(1, min(num_modules, round(active_fraction * num_modules)))",
+        "active_counts_by_model": {
+          "minicpm5_1b": 42,
+          "qwen25_1_5b": 49,
+          "qwen25_3b": 63
+        }
+      },
+      "reason": "Initialize all three weight matrices at small nonzero scale and hold the exploration fraction fixed across decoder depths."
+    },
+    "optimizer": {
+      "before": "Adam with rank-shaped antithetic estimates and manual L2 0.005",
+      "after": {
+        "algorithm": "Adam",
+        "parameter_groups": [
+          {
+            "parameter": "theta",
+            "lr": 0.02,
+            "betas": [
+              0.9,
+              0.999
+            ],
+            "eps": 1e-08,
+            "weight_decay": 0.005
+          }
+        ],
+        "raw_ES_estimate_l2_limit": 1,
+        "es_sigma": 0.05
+      },
+      "reason": "Apply antithetic finite differences of the observed margin-based reward."
+    },
+    "schedule": {
+      "before": {
+        "generations": 1000,
+        "problems_per_gen": 4,
+        "pop_pairs": 16,
+        "steps": 10,
+        "eval_every": 50
+      },
+      "after": {
+        "generations": 120,
+        "controller": {
+          "seed": 42,
+          "order_seed": 2026,
+          "pop_pairs": 12,
+          "problems_per_gen": 5,
+          "steps": 6,
+          "eval_every": 10,
+          "sigma": 0.05,
+          "lr": 0.02,
+          "weight_decay": 0.005,
+          "pose_batch": 12,
+          "ablation": "none",
+          "active_fraction": 0.25
+        },
+        "validation_generations": [
+          1,
+          10,
+          20,
+          30,
+          40,
+          50,
+          60,
+          70,
+          80,
+          90,
+          100,
+          110,
+          120
+        ],
+        "learning_rate_schedule": "constant",
+        "antithetic_directions": 1440,
+        "candidate_forwards_per_rollout_step": 2
+      },
+      "reason": "Increase ES direction count and select checkpoints on a larger balanced holdout."
+    },
+    "objective": {
+      "before": {
+        "target_gold_nll_weights": [
+          1.5,
+          1
+        ],
+        "anchor_positions_per_text": 8,
+        "anchor_KL_weight": 0.5,
+        "reflex_coefficient_l2": 0.005
+      },
+      "after": {
+        "stage_weights": [
+          0.6,
+          0.4
+        ],
+        "margin_gain_weight": 1,
+        "smooth_flip_weight": 0.25,
+        "smooth_flip_temperature": 0.2,
+        "signed_flip_weight": 0.25,
+        "anchor_KL_weight": 0.5,
+        "anchor_texts": 2,
+        "anchor_positions_per_text": 1
+      },
+      "reason": "Reward decision rank and preserve independent anchor distributions."
+    },
+    "data": {
+      "before": {
+        "source_count": 8,
+        "continuation_scoring": "gold only",
+        "checkpoint_holdout": 64
+      },
+      "after": {
+        "banks": {
+          "sciq": [
+            "mc_letter",
+            [
+              4
+            ],
+            "sciq/"
+          ],
+          "qasc": [
+            "mc_cont",
+            [
+              8
+            ],
+            "qasc/"
+          ],
+          "race": [
+            "mc_letter",
+            [
+              4
+            ],
+            "race/"
+          ],
+          "stem_medmcqa": [
+            "mc_letter",
+            [
+              4
+            ],
+            "medmcqa/"
+          ],
+          "wino": [
+            "mc_cont",
+            [
+              2
+            ],
+            "wino/"
+          ],
+          "boolq": [
+            "binary",
+            [
+              2
+            ],
+            "boolq/"
+          ],
+          "mnli": [
+            "mc_label",
+            [
+              3
+            ],
+            "mnli/"
+          ],
+          "anli": [
+            "mc_label",
+            [
+              3
+            ],
+            "anli/"
+          ],
+          "gsm_contrast": [
+            "cot_contrast",
+            [
+              2,
+              3
+            ],
+            "gsm_c/gsm/main/train-"
+          ],
+          "math_contrast": [
+            "cot_contrast",
+            [
+              2,
+              3
+            ],
+            "math_c/numina_math/"
+          ]
+        },
+        "per_bank": [
+          256,
+          6,
+          4
+        ],
+        "round_robin": true,
+        "max_scoring_sequence": 256,
+        "tokenizer_sha256": "3e065a558a034185fe299917b398685c1facd0169a9eea1e629eb30c171fed81",
+        "benchmark_exclusion": "source allowlist and normalised exact matching",
+        "data_sha256_cpu_verified": "d8ef1c3c0d63d07cf5759dee415a5e07717dc9fecac2eb2e39c29031b3c87a20",
+        "scoring_length_eligible_lower_bound_per_bank": 266,
+        "stage_a_train_draws": 600,
+        "stage_a_train_draws_per_bank": 60,
+        "stage_a_holdout_items": 60,
+        "stage_a_tuning_items": 40
+      },
+      "reason": "Supply diverse contrastive supervision and separate checkpoint selection and baseline calibration."
+    },
+    "evaluation": {
+      "before": {
+        "tier1": "2,672 examples",
+        "guided_scalar": "gold NLL",
+        "spsa_score_calls_at_even_B": "B+1"
+      },
+      "after": {
+        "tier1": {
+          "arc_challenge": [
+            1172,
+            "59a92b9bdc1d4f11c68e006c71147aaafd1ff801190faf0503a4ac56b09a73b0"
+          ],
+          "openbookqa": [
+            500,
+            "5999123beb840e7b0a9def6eff054396fad178feb2390e32f434aa036b6cb2a5"
+          ],
+          "hellaswag": [
+            1000,
+            "aa132fcb8911c55c303a76a27f330a4da8a8ad0af6fd9c241fbc9cda80cc12c1"
+          ]
+        },
+        "guided_scalar": "gold margin gain",
+        "tier2_stage_a_items": 116,
+        "budgets": [
+          10,
+          20
+        ],
+        "trials": 4,
+        "spsa_score_calls_at_even_B": "B",
+        "matched_controls": [
+          "DWC-v1 policy",
+          "Elitist (1+1)-ES",
+          "Two-Point SPSA"
+        ],
+        "transfer": [
+          [
+            "Qwen/Qwen2.5-1.5B",
+            "8faed761d45a263340a0528343f099c05c9a4323"
+          ],
+          [
+            "Qwen/Qwen2.5-3B",
+            "3aab1f1954e9cc14eb9509a215f9e5ca08227a9b"
+          ]
+        ],
+        "ablation_options": [
+          "none",
+          "gain-only",
+          "no-predictive-sensors",
+          "dense-no-credit",
+          "gold-nll"
+        ],
+        "stage_a_tuning_trials": 2
+      },
+      "reason": "Keep evaluation pairs and measure all candidate poses under the same query budget."
+    },
+    "runtime": {
+      "before": {
+        "CPU_dtype": "fp32",
+        "GPU_dtype": "bf16",
+        "attention": "sdpa",
+        "anchoring": "separate forwards"
+      },
+      "after": {
+        "CPU_dtype": "fp32",
+        "GPU_dtype": "bf16",
+        "attention": "sdpa",
+        "pose_batch": 12,
+        "max_lm_head_rows_per_scoring_chunk": 128,
+        "anchoring": "packed with candidates",
+        "torch_cpu_verified": "2.13.0+cu130",
+        "transformers_cpu_verified": "5.14.1",
+        "GPU_stage_a_wall_minutes": null,
+        "stage_a_planned_decoder_forwards": {
+          "training": 8400,
+          "holdout": 6240,
+          "tuning": 6480,
+          "tier1": 10688,
+          "tier2": 9320,
+          "total": 41128
+        },
+        "CPU_smoke_first_generation_es_estimate_l2": 0.0153378
+      },
+      "reason": "Share decoder calls across poses and anchor checks with bounded vocabulary-logit scratch."
+    },
+    "storage": {
+      "before": "legacy best/final policy and Adam with generation-based RNG reseeding",
+      "after": {
+        "atomic_checkpoints": [
+          "best.pt",
+          "final.pt"
+        ],
+        "checkpoint_state": [
+          "theta",
+          "adam",
+          "generation",
+          "rng_state",
+          "best_score",
+          "ablation",
+          "settings"
+        ],
+        "resume": "restore RNG and recover next data index from completed generation",
+        "checkpoint_schema": 2
+      },
+      "reason": "Continue the same stochastic and optimizer trajectory after a checkpoint."
+    }
+  }
+}

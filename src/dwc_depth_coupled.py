@@ -1,7 +1,4 @@
-"""
-V3 Centipede Robot: Hierarchical Joints (Shoulder-to-Fingertip) +
-Continuous Log-Scale Gear + Inter-Segment Wave Propagation on Frozen LLM.
-"""
+"""Depth-coupled recurrent control over hierarchical low-rank updates."""
 
 import random
 import time
@@ -46,14 +43,10 @@ class Capture:
 
 
 # ==========================================
-# Layer 1: Hierarchical Centipede Body (Shoulder -> Fingertip)
+# Hierarchical low-rank projection updates
 # ==========================================
-class CentipedeBody:
-    """
-    Exposes R orthogonal joints per internal linear projection with geometric scale hierarchy:
-      r = 0   : 'Shoulder' macro-joint (bold movement, scale = base_scale)
-      r = 1..R-1 : 'Elbow -> Fingertip' micro-joints (fine surgical movement, scale = base_scale * decay^r)
-    """
+class DepthCoupledProjections:
+    """Use R input axes per projection with update scales that decay geometrically."""
 
     def __init__(self, model, rank=8, base_scale=0.14, scale_decay=0.68):
         self.model = model.eval().requires_grad_(False)
@@ -163,7 +156,7 @@ class CentipedeBody:
 
 
 # ==========================================
-# Layer 2: Centipede Wave-Coupled Variable-Gear Brain (811 params)
+# Shared recurrent policy with depth-wise messages (811 parameters)
 # ==========================================
 OBS_DIM = 10
 MEM_DIM = 8
@@ -249,7 +242,7 @@ def rollout(body, gold, cut, clean, theta_pop, signs, noise):
     gear_sum = torch.zeros_like(dist)
 
     for step_idx, step_noise in enumerate(noise.unbind(dim=0)):
-        # Inter-segment centipede wave coupling along segment chain 0..M-1
+        # Messages between adjacent modules in projection order.
         seg_move = prev_dw.view(pop, segs, rank).abs().mean(dim=-1)  # [pop, segs]
         seg_pulse = h[:, :, 0].view(pop, segs, rank).mean(dim=-1)    # [pop, segs]
 
@@ -373,7 +366,8 @@ def evaluate(body, problems, theta, steps, trials=8, seed=2026):
 
 
 @torch.no_grad()
-def train_centipede(body, train_problems, test_problems, cfg, init_theta=None, start_stage=1, save_dir=".", zero_shot_every=5):
+def train_depth_coupled(body, train_problems, test_problems, cfg, init_theta=None, start_stage=1, save_dir=".",
+                        zero_shot_every=5):
     save_path = Path(save_dir)
     save_path.mkdir(parents=True, exist_ok=True)
 
@@ -412,7 +406,7 @@ def train_centipede(body, train_problems, test_problems, cfg, init_theta=None, s
             "cfg": vars(cfg),
             "zero_shot": zs_summary,
         }
-        out = save_path / f"centipede_v3_rank{body.rank}_{tag}.pt"
+        out = save_path / f"depth_coupled_rank{body.rank}_{tag}.pt"
         torch.save(payload, out)
         drive_dir = Path("/content/drive/MyDrive/Colab Notebooks")
         if drive_dir.exists():
@@ -425,7 +419,7 @@ def train_centipede(body, train_problems, test_problems, cfg, init_theta=None, s
             init_wrong = body.score(problem.wrong, problem.cut)
             init_margin_val = float((init_wrong - clean.nll).item())
             print(
-                f"\n=== [Centipede V3 | {body.num_joints} joints] Stage {stage}/{len(train_problems)} | id={problem.qid} | init_margin={init_margin_val:+.4f} ===",
+                f"\n=== [Depth-coupled | {body.num_joints} coefficients] Stage {stage}/{len(train_problems)} | id={problem.qid} | init_margin={init_margin_val:+.4f} ===",
                 flush=True,
             )
             start = time.monotonic()
@@ -499,15 +493,15 @@ def train_centipede(body, train_problems, test_problems, cfg, init_theta=None, s
 
             save_ckpt("latest", stage)
             if stage % zero_shot_every == 0 or stage == len(train_problems):
-                print(f"\n--- [Centipede V3 Zero-Shot Check @ Stage {stage}] ---", flush=True)
+                print(f"\n--- [Depth-coupled zero-shot check at stage {stage}] ---", flush=True)
                 zs = evaluate(body, test_problems, theta, steps=cfg.steps, trials=cfg.trials, seed=2026)
                 if zs["flip_rate"] > best_zs_flip:
                     best_zs_flip = zs["flip_rate"]
                     save_ckpt("best", stage, zs)
-                    print(f"*** New BEST Centipede V3 zero-shot flip_rate={best_zs_flip:.1%} saved! ***", flush=True)
+                    print(f"*** Depth-coupled best zero-shot flip_rate={best_zs_flip:.1%} saved ***", flush=True)
 
     except KeyboardInterrupt:
-        print("\n[Interrupted by user] Saving latest Centipede V3 theta...", flush=True)
+        print("\n[Interrupted by user] Saving depth-coupled policy parameters...", flush=True)
         save_ckpt("latest", stage)
 
     return theta

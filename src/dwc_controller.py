@@ -73,7 +73,7 @@ class Capture:
     static: torch.Tensor
 
 
-class IntrinsicBody(v4.CentipedeBody):
+class IntrinsicBody(v4.AnchorRegularizedProjections):
     """Three physical axes per projection. Only the returned capture owns the axes."""
 
     @torch.no_grad()
@@ -155,10 +155,16 @@ class IntrinsicBody(v4.CentipedeBody):
     def capture(self, prompt_ids):
         if prompt_ids.ndim != 2 or prompt_ids.shape[0] != 1 or not prompt_ids.shape[1]:
             raise ValueError("Expected one nonempty tokenized prompt")
+        clean, _ = self.capture_with(lambda: self.model.model(input_ids=prompt_ids, use_cache=False))
+        return clean
+
+    @torch.no_grad()
+    def capture_with(self, forward):
+        """Collect the legacy features during a caller-owned clean prompt forward."""
         entries = [None] * self.num_segments
         self._entries = entries
         try:
-            self.model.model(input_ids=prompt_ids, use_cache=False)
+            result = forward()
         finally:
             self._entries = None
             self._residuals.clear()
@@ -168,7 +174,7 @@ class IntrinsicBody(v4.CentipedeBody):
         values = static[:, 4:6]
         static[:, 4:6] = ((values - values.mean(0)) /
                           values.std(0, unbiased=False).clamp_min(1e-6)).clamp(-3, 3)
-        return Capture(tuple(e[:2] for e in entries), static)
+        return Capture(tuple(e[:2] for e in entries), static), result
 
     @torch.no_grad()
     def label_free_pose(self, prompt_ids, theta):
@@ -484,7 +490,7 @@ def train(body, data, swag, args):
             continue
         budgets = (10, 20, 30) if gen == args.generations else (10,)
         report = evaluate(body, theta, holdout, swag, budgets, args)
-        # Select strictly on SOMA holdout (ZERO SWAG test-set leakage!).
+        # Select on the training-data holdout.
         score = (report["holdout_B0"]["nll_drop"]
                  + 0.5 * report["holdout_B10"]["nll_drop"]
                  - 0.5 * report["holdout_B0"]["anchor_kl"])
@@ -511,7 +517,7 @@ def parse_args(argv=None):
     ap.add_argument("--cpu-smoke-test", action="store_true")
     ap.add_argument("--stream-json", type=Path, default=STREAM)
     ap.add_argument("--swag-json", type=Path, default=v4.DATA_DIR / "swag_near_boundary_20.json")
-    ap.add_argument("--out-dir", type=Path, default=Path("centipede_v5_intrinsic"))
+    ap.add_argument("--out-dir", type=Path, default=Path("results/dwc_v1"))
     ap.add_argument("--resume", type=Path, help="Resume seamlessly from best.pt or final.pt")
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--generations", type=int, default=250)
@@ -659,7 +665,7 @@ def main():
                       Path(hf_hub_download(model_id, "tokenizer.json", revision=v4.REVISION)))
     data = json.loads(args.stream_json.read_bytes())
     if hashlib.sha256(tokenizer_file.read_bytes()).hexdigest() != data["tokenizer_sha256"]:
-        raise ValueError("SOMA tokenizer hash differs from pinned model")
+        raise ValueError("Training tokenizer hash differs from the pinned model")
     split = json.loads(args.swag_json.read_bytes())
     test = split["test"]
     if (split["model_id"] != model_id or split["revision"] != v4.REVISION or len(test) != 20
