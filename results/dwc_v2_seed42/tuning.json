@@ -1,0 +1,75 @@
+{
+  "es_radius": 0.5,
+  "spsa_step": 0.5,
+  "spsa_perturb": 0.2,
+  "items": 40,
+  "ids_sha256": "6213bfee303bbaa16864aadb3bbb39e2d167c401518d05c346dd13552867b7b7",
+  "budgets": [
+    10,
+    20
+  ],
+  "trials": 2,
+  "grid_scores": [
+    {
+      "settings": [
+        0.1
+      ],
+      "flip_rate": 0.1125,
+      "margin_gain": 1.774598142877221
+    },
+    {
+      "settings": [
+        0.2
+      ],
+      "flip_rate": 0.1625,
+      "margin_gain": 2.6945918656885626
+    },
+    {
+      "settings": [
+        0.35
+      ],
+      "flip_rate": 0.175,
+      "margin_gain": 3.597392687946558
+    },
+    {
+      "settings": [
+        0.5
+      ],
+      "flip_rate": 0.18125,
+      "margin_gain": 4.087267516925931
+    },
+    {
+      "settings": [
+        0.25,
+        0.1
+      ],
+      "flip_rate": 0.15,
+      "margin_gain": 3.6787124378606677
+    },
+    {
+      "settings": [
+        0.25,
+        0.2
+      ],
+      "flip_rate": 0.14375,
+      "margin_gain": 3.923913156427443
+    },
+    {
+      "settings": [
+        0.5,
+        0.1
+      ],
+      "flip_rate": 0.15625,
+      "margin_gain": 3.9285641346126794
+    },
+    {
+      "settings": [
+        0.5,
+        0.2
+      ],
+      "flip_rate": 0.15625,
+      "margin_gain": 4.167378500476479
+    }
+  ],
+  "data_sha256": "d8ef1c3c0d63d07cf5759dee415a5e07717dc9fecac2eb2e39c29031b3c87a20"
+}
