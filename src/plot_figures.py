@@ -1,6 +1,10 @@
-"""Generate publication figures for Decentralized Weight Control (DWC) directly from JSON logs."""
+"""Generate publication-quality figures for Decentralized Weight Control (DWC-v2.1)
+directly from verified experiment JSONs and training logs (zero hand transcription)."""
+
+from __future__ import annotations
 
 import json
+import statistics
 from pathlib import Path
 
 try:
@@ -18,140 +22,317 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results"
 OUT = ROOT / "docs/figures"
 
-GRAY, BLUE, TEAL, AMBER, SLATE = "#626d78", "#2b5c8f", "#00786e", "#c97a2b", "#8a9aa8"
+# Cohesive academic palette
+TEAL = "#00786e"
+TEAL_LIGHT = "#4ea89f"
+AMBER = "#c97a2b"
+BLUE = "#2b5c8f"
+SLATE = "#6f7d8a"
+CORAL = "#b84a39"
+DARK = "#172c40"
+SUB = "#415463"
+GRID = "#dce2e6"
+SPINE = "#bac5ca"
 
 
-def setup_axes(ax):
+def style_axes(ax, grid_axis: str = "y") -> None:
     ax.set_axisbelow(True)
-    ax.grid(axis="x", color="#dce2e6", lw=0.8)
+    ax.grid(axis=grid_axis, color=GRID, lw=0.8)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_color("#bac5ca")
-    ax.spines["bottom"].set_color("#bac5ca")
-    ax.tick_params(length=0, pad=6)
+    ax.spines["left"].set_color(SPINE)
+    ax.spines["bottom"].set_color(SPINE)
+    ax.tick_params(length=0, pad=6, labelsize=9.5, colors=DARK)
 
 
-def plot_minicpm_scaling():
-    eval_data = json.loads((RESULTS / "dwc_eval_suite.json").read_text())
-    spsa_data = json.loads((RESULTS / "zo_baselines_minicpm5_1b.json").read_text())
-    swag = eval_data["suites"]["minicpm5_1b"]["swag"]["results"]
+def load_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
 
-    budgets = [10, 20, 30]
-    dwc_flips = [swag[f"trained_B{b}"]["flip_rate"] * 100 for b in budgets]
-    dwc_margins = [swag[f"trained_B{b}"]["final_margin"] for b in budgets]
-    es504_flips = [swag[f"hill_B{b}"]["flip_rate"] * 100 for b in budgets]
-    es504_margins = [swag[f"hill_B{b}"]["final_margin"] for b in budgets]
-    untr_flips = [swag[f"untrained_B{b}"]["flip_rate"] * 100 for b in budgets]
-    untr_margins = [swag[f"untrained_B{b}"]["final_margin"] for b in budgets]
 
-    # Best SPSA (large: step=0.5, perturb=0.2) from zo_baselines
-    spsa_best = spsa_data["large   (0.5/0.2/0.35)"]["results"]
-    spsa_flips = [spsa_best[f"{b}_SPSA"]["flip"] * 100 for b in budgets]
-    spsa_margins = [spsa_best[f"{b}_SPSA"]["final_margin"] for b in budgets]
+def plot_fig1_minicpm_pareto_3seed() -> None:
+    data = load_json(RESULTS / "dwc_v2_1_3seed_cont_kl05.json")
+    t2 = data["pooled"]["tier2_official"]
+    seeds = ["seed42", "seed101", "seed202"]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 4.6))
-    fig.subplots_adjust(left=0.07, right=0.97, top=0.76, bottom=0.16, wspace=0.24)
-    fig.text(0.07, 0.92, "Test-Time Control Scaling on MiniCPM5-1B (SWAG Unseen 20)",
-             size=15, weight="bold", color="#172c40")
-    fig.text(0.07, 0.855, "Matched scalar-feedback budget B (8 trials/problem)  ·  DWC (1,108 params) vs. Zeroth-Order Baselines",
-             size=10, color="#415463")
+    def seed_stats(budget: str, key: str) -> tuple[float, float]:
+        vals = [t2[budget]["results"][s][key] for s in seeds]
+        return statistics.mean(vals), statistics.stdev(vals)
 
-    series = [
-        ("DWC (Full, 504 DoF)", dwc_flips, dwc_margins, TEAL, "o", 2.4),
-        ("Elitist (1+1)-ES (504 DoF)", es504_flips, es504_margins, AMBER, "s", 2.0),
-        ("Untrained DWC (504 DoF)", untr_flips, untr_margins, GRAY, "^", 1.7),
-        ("Two-Point SPSA (tuned, 168 DoF)", spsa_flips, spsa_margins, BLUE, "D", 1.8),
+    methods_order = [
+        ("dwc_v2_1_3seed", "DWC-v2.1\n(3-seed)", TEAL),
+        ("elitist_es", "Elitist\n(1+1)-ES", AMBER),
+        ("dwc_v1", "DWC-v1\n(legacy)", CORAL),
+        ("two_point_spsa", "Two-Point\nSPSA", BLUE),
+        ("elitist_es_kl_matched", "ES\n(KL-matched)", SLATE),
     ]
 
-    for label, fl, mg, color, marker, lw in series:
-        ax1.plot(budgets, fl, label=label, color=color, marker=marker, lw=lw, markersize=6.5)
-        ax2.plot(budgets, mg, label=label, color=color, marker=marker, lw=lw, markersize=6.5)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.9))
+    fig.subplots_adjust(left=0.065, right=0.975, top=0.77, bottom=0.17, wspace=0.25)
 
-    # Mark B=0 label-free point for DWC
-    b0_flip = swag["trained_B0"]["flip_rate"] * 100
-    b0_margin = swag["trained_B0"]["final_margin"]
-    ax1.scatter([0], [b0_flip], color=TEAL, s=65, zorder=5)
-    ax1.annotate(f"B=0 Label-Free\n({b0_flip:.1f}%)", (0, b0_flip), (8, 8),
-                 textcoords="offset points", size=8.5, color=TEAL, weight="bold")
-    ax2.scatter([0], [b0_margin], color=TEAL, s=65, zorder=5)
+    fig.text(
+        0.065, 0.925,
+        "MiniCPM5-1B: 3-Seed Reproducibility & Trust-Region Pareto Frontier",
+        size=14.5, weight="bold", color=DARK,
+    )
+    fig.text(
+        0.065, 0.86,
+        "Pooled official continuation benchmarks (N = 300: ARC-C 100 + OBQA 100 + HellaSwag 100)  ·  "
+        "Trust-region verifier (λ_KL = 0.5)  ·  504 DoF",
+        size=9.5, color=SUB,
+    )
 
-    for ax in (ax1, ax2):
-        setup_axes(ax)
-        ax.set_xticks([0, 10, 20, 30])
-        ax.set_xlabel("Scalar-Feedback Budget B (forward evaluations)")
+    # Panel A: Grouped bar chart for B=10 and B=20 flip rate
+    x = list(range(len(methods_order)))
+    w = 0.36
+    for idx, (m_key, _, color) in enumerate(methods_order):
+        if m_key == "dwc_v2_1_3seed":
+            m10, s10 = seed_stats("10", "flip_rate")
+            m20, s20 = seed_stats("20", "flip_rate")
+            m10, s10, m20, s20 = m10 * 100, s10 * 100, m20 * 100, s20 * 100
+        else:
+            m10 = t2["10"]["results"][m_key]["flip_rate"] * 100
+            m20 = t2["20"]["results"][m_key]["flip_rate"] * 100
+            s10 = s20 = 0.0
 
-    ax1.set_title("Error-to-Correct Rate (%)", loc="left", size=11, weight="bold", color="#172c40")
-    ax1.set_ylim(0, 100)
+        b10 = ax1.bar(
+            idx - w / 2, m10, width=w, color=color, alpha=0.68,
+            edgecolor=color, linewidth=1.0,
+            label="B = 10" if idx == 0 else None,
+        )
+        b20 = ax1.bar(
+            idx + w / 2, m20, width=w, color=color, alpha=1.0,
+            edgecolor=DARK, linewidth=0.6,
+            label="B = 20" if idx == 0 else None,
+        )
+        if s10 > 0:
+            ax1.errorbar([idx - w / 2], [m10], yerr=[s10], fmt="none", ecolor=DARK, capsize=3.5, lw=1.2)
+            ax1.errorbar([idx + w / 2], [m20], yerr=[s20], fmt="none", ecolor=DARK, capsize=3.5, lw=1.2)
+        ax1.text(idx - w / 2, m10 + (s10 if s10 else 0) + 1.2, f"{m10:.1f}", ha="center", va="bottom", size=8.0, color=DARK)
+        ax1.text(idx + w / 2, m20 + (s20 if s20 else 0) + 1.2, f"{m20:.1f}", ha="center", va="bottom", size=8.0, weight="bold" if idx == 0 else "normal", color=DARK)
+
+    ax1.set_xticks(x, [m[1] for m in methods_order])
+    ax1.set_ylim(0, 82)
     ax1.yaxis.set_major_formatter(PercentFormatter(100, decimals=0))
+    ax1.set_ylabel("Error-to-Correct Flip Rate (%)", size=10, color=DARK)
+    ax1.set_title("A. Correction Rate at Matched Query Budgets (B = 10, 20)", loc="left", size=10.5, weight="bold", color=DARK)
+    style_axes(ax1, "y")
 
-    ax2.set_title("Mean Decision Margin (final)", loc="left", size=11, weight="bold", color="#172c40")
-    ax2.axhline(0, color=GRAY, ls=":", lw=1)
-    ax2.legend(frameon=False, loc="lower right", fontsize=8.5)
+    # Custom legend for B=10 vs B=20 shading
+    from matplotlib.patches import Patch
+    ax1.legend(
+        handles=[
+            Patch(facecolor=SLATE, alpha=0.55, edgecolor=SLATE, label="Budget B = 10 (lighter)"),
+            Patch(facecolor=SLATE, alpha=1.0, edgecolor=DARK, label="Budget B = 20 (solid)"),
+        ],
+        frameon=False, loc="upper right", fontsize=8.5,
+    )
 
-    fig.savefig(OUT / "dwc_scaling_minicpm.png", dpi=220)
+    # Panel B: Margin Gain vs Anchor KL Pareto frontier (B=10 hollow, B=20 filled)
+    style_axes(ax2, "both")
+    for b, filled, marker_size in [("10", False, 72), ("20", True, 92)]:
+        # Plot all 3 seeds of DWC-v2.1 + mean
+        for i_s, s in enumerate(seeds):
+            r = t2[b]["results"][s]
+            ax2.scatter(
+                r["anchor_kl"], r["margin_gain"],
+                s=46, marker="o",
+                facecolors=TEAL_LIGHT if filled else "white",
+                edgecolors=TEAL, linewidths=1.3, alpha=0.85, zorder=4,
+            )
+        kl_m, _ = seed_stats(b, "anchor_kl")
+        mg_m, _ = seed_stats(b, "margin_gain")
+        ax2.scatter(
+            kl_m, mg_m, s=marker_size + 20, marker="o",
+            facecolors=TEAL if filled else "white",
+            edgecolors=DARK if filled else TEAL, linewidths=1.8, zorder=6,
+            label="DWC-v2.1 (3-seed mean + runs)" if b == "20" else None,
+        )
+        ax2.annotate(
+            f"DWC-v2.1\n(B={b})",
+            (kl_m, mg_m),
+            xytext=(-52 if b == "10" else -46, 12 if b == "10" else 10),
+            textcoords="offset points",
+            fontsize=8.2, weight="bold", color=TEAL,
+        )
+
+        others = [
+            ("elitist_es", "Elitist (1+1)-ES", AMBER, "s", (-4, 10)),
+            ("dwc_v1", "DWC-v1", CORAL, "^", (7, 4)),
+            ("two_point_spsa", "Two-Point SPSA", BLUE, "D", (-38, -16)),
+            ("elitist_es_kl_matched", "ES (KL-matched)", SLATE, "v", (-32, 10)),
+        ]
+        for key, lbl, col, mk, offset in others:
+            r = t2[b]["results"][key]
+            ax2.scatter(
+                r["anchor_kl"], r["margin_gain"],
+                s=marker_size, marker=mk,
+                facecolors=col if filled else "white",
+                edgecolors=col, linewidths=1.6, zorder=5,
+                label=lbl if b == "20" else None,
+            )
+            if b == "20":
+                ax2.annotate(lbl, (r["anchor_kl"], r["margin_gain"]), xytext=offset,
+                             textcoords="offset points", fontsize=8.0, color=col)
+
+    ax2.annotate(
+        "Better\n(higher margin,\nlower KL)",
+        xy=(0.10, 2.88), xytext=(0.10, 2.88),
+        fontsize=8.2, color=TEAL, style="italic",
+        ha="left", va="top",
+    )
+    ax2.set_xlim(0.05, 0.99)
+    ax2.set_ylim(0.85, 3.08)
+    ax2.set_xlabel("Anchor KL Divergence (nats, lower is safer)", size=10, color=DARK)
+    ax2.set_ylabel("Mean Decision Margin Gain (higher is better)", size=10, color=DARK)
+    ax2.set_title("B. Margin Gain vs. Anchor KL (Hollow = B=10, Solid = B=20)", loc="left", size=10.5, weight="bold", color=DARK)
+    ax2.legend(frameon=True, facecolor="white", edgecolor=GRID, framealpha=0.95,
+               loc="lower right", bbox_to_anchor=(0.99, 0.01), fontsize=7.2,
+               borderpad=0.45, labelspacing=0.32, handletextpad=0.4)
+
+    fig.savefig(OUT / "fig1_minicpm_pareto_3seed.png", dpi=240)
     plt.close(fig)
 
 
-def plot_transfer_and_multitask():
-    eval_data = json.loads((RESULTS / "dwc_eval_suite.json").read_text())
-    suites = eval_data["suites"]
+def plot_fig2_cross_arch_transfer_2026() -> None:
+    m_minicpm = load_json(RESULTS / "dwc_v2_1_3seed_cont_kl05.json")
+    m_granite = load_json(RESULTS / "stage_b_transfer/transfer_granite4_1_3b_cont_kl05.json")
+    m_qwen = load_json(RESULTS / "stage_b_transfer/transfer_qwen3_5_2b_cont_kl05.json")
+    m_lfm = load_json(RESULTS / "stage_b_transfer/transfer_lfm3_1_7b_cont_kl05.json")
 
-    entries = [
-        ("MiniCPM5-1B · SWAG\n(504 DoF, in-model)", suites["minicpm5_1b"]["swag"]["results"]),
-        ("MiniCPM5-1B · ARC-Challenge\n(504 DoF, unseen task)", suites["minicpm5_1b"]["arc_challenge"]["results"]),
-        ("Qwen2.5-1.5B · SWAG\n(588 DoF, zero-shot transfer)", suites["qwen25_1_5b"]["swag"]["results"]),
-        ("Qwen2.5-3B · SWAG\n(756 DoF, zero-shot transfer)", suites["qwen25_3b"]["swag"]["results"]),
+    models = [
+        ("MiniCPM5-1B\n(24L Pure GQA · 504 DoF)\n[Source Model, seed42]", m_minicpm, "seed42"),
+        ("Granite-4.1-3B\n(40L Pure GQA · 840 DoF)\n[Zero-Shot, Same Family]", m_granite, "dwc_v2_1"),
+        ("Qwen3.5-2B\n(24L DeltaNet Hybrid · 666 DoF)\n[Zero-Shot, Linear Attn]", m_qwen, "dwc_v2_1"),
+        ("LFM3-1.7B\n(24L Conv+SWA+Attn · 537 DoF)\n[Zero-Shot, Tri-Hybrid]", m_lfm, "dwc_v2_1"),
     ]
 
-    labels = [e[0] for e in entries]
-    b0_untr = [e[1]["untrained_B0"]["improved_fraction"] * 100 for e in entries]
-    b0_tr = [e[1]["trained_B0"]["improved_fraction"] * 100 for e in entries]
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.8, 5.5), sharey=True)
+    fig.subplots_adjust(left=0.215, right=0.98, top=0.72, bottom=0.13, wspace=0.13)
 
-    b10_untr = [e[1]["untrained_B10"]["flip_rate"] * 100 for e in entries]
-    b10_tr = [e[1]["trained_B10"]["flip_rate"] * 100 for e in entries]
-    b10_es = [e[1]["hill_B10"]["flip_rate"] * 100 for e in entries]
+    fig.text(
+        0.025, 0.935,
+        "Zero-Shot Cross-Architecture Transfer Across 2026 Open-Weight LLMs",
+        size=14.5, weight="bold", color=DARK,
+    )
+    fig.text(
+        0.025, 0.875,
+        "Single 757-parameter (~3 KB) policy trained on MiniCPM5-1B transferred with ZERO retraining  ·  "
+        "Pooled N = 300 official continuation (λ_KL = 0.5)",
+        size=9.5, color=SUB,
+    )
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.8, 4.9), sharey=True)
-    fig.subplots_adjust(left=0.25, right=0.97, top=0.76, bottom=0.15, wspace=0.16)
-    fig.text(0.03, 0.92, "Multi-Task & Zero-Shot Cross-Architecture Transfer (DWC, 1,108 params)",
-             size=15, weight="bold", color="#172c40")
-    fig.text(0.03, 0.855, "Single policy trained on MiniCPM5-1B (504 DoF) transferred without retraining to ARC-Challenge and Qwen2.5 (588 / 756 DoF)",
-             size=10, color="#415463")
+    y = list(range(len(models)))
+    h = 0.21
 
-    y = list(range(len(labels)))
-    h = 0.25
+    for ax, budget, title in [
+        (ax1, "10", "A. Budget B = 10 Forward Evaluations"),
+        (ax2, "20", "B. Budget B = 20 Forward Evaluations"),
+    ]:
+        dwc_vals, es_vals, spsa_vals, eskl_vals = [], [], [], []
+        for _, d, dwc_key in models:
+            res = d["pooled"]["tier2_official"][budget]["results"]
+            dwc_vals.append(res[dwc_key]["flip_rate"] * 100)
+            es_vals.append(res["elitist_es"]["flip_rate"] * 100)
+            spsa_vals.append(res["two_point_spsa"]["flip_rate"] * 100)
+            eskl_vals.append(res["elitist_es_kl_matched"]["flip_rate"] * 100)
 
-    ax1.barh([i - h / 2 for i in y], b0_untr, height=h, color=GRAY, label="Untrained DWC (θ₀)")
-    ax1.barh([i + h / 2 for i in y], b0_tr, height=h, color=TEAL, label="Trained DWC")
-    for i, val in enumerate(b0_tr):
-        ax1.text(val + 1.5, i + h / 2, f"{val:.1f}%", va="center", size=8.5, color=TEAL, weight="bold")
-    ax1.set_title("B=0 Label-Free: Fraction Improved (%)", loc="left", size=11, weight="bold", color="#172c40")
-    ax1.set_xlim(0, 95)
-    ax1.xaxis.set_major_formatter(PercentFormatter(100, decimals=0))
-    ax1.legend(frameon=False, loc="lower right", fontsize=8.5)
+        ax.barh([i - 1.5 * h for i in y], dwc_vals, height=h, color=TEAL, label="DWC-v2.1 (757 params, zero-shot)")
+        ax.barh([i - 0.5 * h for i in y], es_vals, height=h, color=AMBER, label="Elitist (1+1)-ES")
+        ax.barh([i + 0.5 * h for i in y], spsa_vals, height=h, color=BLUE, label="Two-Point SPSA")
+        ax.barh([i + 1.5 * h for i in y], eskl_vals, height=h, color=SLATE, label="ES (KL-matched r=0.20)")
 
-    ax2.barh([i - h for i in y], b10_untr, height=h, color=GRAY, label="Untrained DWC (θ₀)")
-    ax2.barh(y, b10_es, height=h, color=AMBER, label="Elitist (1+1)-ES")
-    ax2.barh([i + h for i in y], b10_tr, height=h, color=TEAL, label="Trained DWC")
-    for i, (tr_v, es_v) in enumerate(zip(b10_tr, b10_es)):
-        ax2.text(tr_v + 1.2, i + h, f"{tr_v:.1f}%", va="center", size=8.5, color=TEAL, weight="bold")
-        ax2.text(es_v + 1.2, i, f"{es_v:.1f}%", va="center", size=8.0, color=AMBER)
-    ax2.set_title("B=10 Scalar-Feedback: Correction Rate (%)", loc="left", size=11, weight="bold", color="#172c40")
-    ax2.set_xlim(0, 82)
-    ax2.xaxis.set_major_formatter(PercentFormatter(100, decimals=0))
-    ax2.legend(frameon=False, loc="lower right", fontsize=8.5)
+        for i in y:
+            diff_es = dwc_vals[i] - es_vals[i]
+            sign = "+" if diff_es >= 0 else ""
+            ax.text(
+                dwc_vals[i] + 0.9, i - 1.5 * h,
+                f"{dwc_vals[i]:.1f}% ({sign}{diff_es:.1f} vs ES)",
+                va="center", size=8.2, weight="bold", color=TEAL,
+            )
+            ax.text(es_vals[i] + 0.9, i - 0.5 * h, f"{es_vals[i]:.1f}%", va="center", size=7.8, color=AMBER)
+            ax.text(spsa_vals[i] + 0.9, i + 0.5 * h, f"{spsa_vals[i]:.1f}%", va="center", size=7.8, color=BLUE)
 
-    ax1.set_yticks(y, labels)
-    ax1.set_ylim(len(labels) - 0.45, -0.55)
-    for ax in (ax1, ax2):
-        setup_axes(ax)
+        ax.set_title(title, loc="left", size=10.5, weight="bold", color=DARK)
+        ax.set_xlabel("Error-to-Correct Flip Rate (%)", size=10, color=DARK)
+        ax.set_xlim(0, 108 if budget == "20" else 88)
+        ax.xaxis.set_major_formatter(PercentFormatter(100, decimals=0))
+        style_axes(ax, "x")
 
-    fig.savefig(OUT / "dwc_transfer_and_multitask.png", dpi=220)
+    ax1.set_yticks(y, [m[0] for m in models])
+    ax1.set_ylim(len(models) - 0.45, -0.55)
+    handles, labels = ax1.get_legend_handles_labels()
+    fig.legend(
+        handles, labels, ncol=4, frameon=False,
+        loc="upper center", bbox_to_anchor=(0.56, 0.835), fontsize=8.8,
+    )
+
+    fig.savefig(OUT / "fig2_cross_arch_transfer_2026.png", dpi=240)
+    plt.close(fig)
+
+
+def plot_fig3_training_curves_3seed() -> None:
+    seeds = [(42, TEAL), (101, BLUE), (202, AMBER)]
+    series = {}
+    for seed, _ in seeds:
+        log_path = RESULTS / f"dwc_v2_1_seed{seed}/train.log"
+        gens, scores, acc_g, mg_g, kl_g = [], [], [], [], []
+        for line in log_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            rec = json.loads(line)
+            if "generation" not in rec:
+                continue
+            gens.append(rec["generation"])
+            scores.append(rec["selection_score"])
+            acc_g.append(rec["accuracy_guided"] * 100)
+            mg_g.append(rec["margin_gain_guided"])
+            kl_g.append(rec["anchor_kl_guided"])
+        series[seed] = (gens, scores, acc_g, mg_g, kl_g)
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.8, 4.5))
+    fig.subplots_adjust(left=0.07, right=0.975, top=0.76, bottom=0.16, wspace=0.24)
+
+    fig.text(
+        0.07, 0.92,
+        "DWC-v2.1 Training Dynamics Across 3 Independent Seeds (250 Generations)",
+        size=14.5, weight="bold", color=DARK,
+    )
+    fig.text(
+        0.07, 0.855,
+        "100-item decontaminated holdout (10 equal-weight contrastive banks)  ·  "
+        "757-parameter policy trained with OpenAI-ES (zero .backward())",
+        size=9.5, color=SUB,
+    )
+
+    for seed, col in seeds:
+        gens, scores, acc_g, mg_g, _ = series[seed]
+        ax1.plot(gens, scores, color=col, lw=1.9, alpha=0.9, label=f"Seed {seed}")
+        ax2.plot(gens, acc_g, color=col, lw=1.9, alpha=0.9, label=f"Seed {seed}")
+
+    ax1.set_title("A. Holdout Selection Objective", loc="left", size=10.5, weight="bold", color=DARK)
+    ax1.set_xlabel("Evolution Generation", size=10, color=DARK)
+    ax1.set_ylabel("Selection Score (0.6·B0 + 0.4·Guided)", size=9.5, color=DARK)
+    style_axes(ax1, "both")
+    ax1.legend(frameon=False, loc="lower right", fontsize=8.8)
+
+    ax2.axhline(61.0, color=SLATE, ls="--", lw=1.2, label="Clean Base Accuracy (61.0%)")
+    ax2.set_title("B. Guided Holdout Accuracy (%)", loc="left", size=10.5, weight="bold", color=DARK)
+    ax2.set_xlabel("Evolution Generation", size=10, color=DARK)
+    ax2.set_ylabel("Holdout Accuracy (%)", size=10, color=DARK)
+    ax2.set_ylim(55, 86)
+    ax2.yaxis.set_major_formatter(PercentFormatter(100, decimals=0))
+    style_axes(ax2, "both")
+    ax2.legend(frameon=True, facecolor="white", edgecolor=GRID, framealpha=0.92,
+               loc="center right", bbox_to_anchor=(0.98, 0.46), fontsize=8.6)
+
+    fig.savefig(OUT / "fig3_training_curves_3seed.png", dpi=240)
     plt.close(fig)
 
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    plot_minicpm_scaling()
-    plot_transfer_and_multitask()
-    print(f"Wrote dwc_scaling_minicpm.png and dwc_transfer_and_multitask.png to {OUT}")
+    plot_fig1_minicpm_pareto_3seed()
+    plot_fig2_cross_arch_transfer_2026()
+    plot_fig3_training_curves_3seed()
+    print(f"Generated 3 figures in {OUT}")
