@@ -28,6 +28,7 @@ FEATURES = 16
 LIMIT = 2.5
 ACTIVE_FRACTION = .25
 POSE_BATCH = 12
+DEFAULT_KL_PENALTY = .5
 ABLATIONS = ("none", "gain-only", "no-predictive-sensors", "dense-no-credit", "gold-nll")
 ANCHORS = (
     "When water freezes in a shallow pond, the surface begins to",
@@ -50,8 +51,8 @@ class LocalBasis:
 
 
 class BasisProvider(Protocol):
-    def capture(self, prompt_ids: torch.Tensor) -> LocalBasis:
-        """Build basis and bounded local features from a single unpadded (1, T) prompt."""
+    def capture(self, prompt_ids: torch.Tensor, *, choice_tokens: tuple[int, ...] = ()) -> LocalBasis:
+        """Build a basis from one unpadded prompt and optional visible choice labels."""
         ...
 
 
@@ -179,7 +180,7 @@ class PredictiveContrastBasis:
         ) for row in self.modules)
 
     @torch.no_grad()
-    def capture(self, prompt_ids: torch.Tensor) -> LocalBasis:
+    def capture(self, prompt_ids: torch.Tensor, *, choice_tokens: tuple[int, ...] = ()) -> LocalBasis:
         if prompt_ids.ndim != 2 or prompt_ids.shape[0] != 1 or not prompt_ids.shape[1]:
             raise ValueError("Expected one nonempty unpadded prompt with shape (1, T)")
         observed, residuals, final = {}, {}, {}
@@ -212,7 +213,12 @@ class PredictiveContrastBasis:
                     hooks.callback(module.register_forward_hook(probe(i, role)).remove)
             hidden = backbone(input_ids=prompt_ids, use_cache=False).last_hidden_state
         logits = self.model.lm_head(hidden[0, -1]).float()
-        values, indices = logits.topk(min(8, logits.numel()))
+        if choice_tokens:
+            choices = torch.tensor(choice_tokens, device=logits.device)
+            values, order = logits[choices].sort(descending=True, stable=True)
+            indices = choices[order]
+        else:
+            values, indices = logits.topk(min(8, logits.numel()))
         readout = self.model.lm_head.weight[indices].float()
         contrasts = torch.stack((readout[0] - readout[1],
                                  readout[0] - values[1:].softmax(0) @ readout[1:]), dim=1)
@@ -374,26 +380,32 @@ class DecisionBatch:
 
 def objective(score, baseline, gold, ablation="none"):
     if ablation == "gold-nll":
-        return baseline.nll[:, gold] - score.nll[:, gold] - .5 * score.kl
+        return baseline.nll[:, gold] - score.nll[:, gold] - DEFAULT_KL_PENALTY * score.kl
     old, new = baseline.margin(gold), score.margin(gold)
     smooth_gain = (new / .2).sigmoid() - (old / .2).sigmoid()
     hard_gain = score.correct(gold).float() - baseline.correct(gold).float()
-    return new - old + .25 * smooth_gain + .25 * hard_gain - .5 * score.kl
+    return new - old + .25 * smooth_gain + .25 * hard_gain - DEFAULT_KL_PENALTY * score.kl
+
+
+def verifier_score(score, baseline, gold, kl_penalty):
+    return score.margin(gold) - baseline.margin(gold) - kl_penalty * score.kl
 
 
 class DecisionOracle:
     """Expose one scalar per pose and retain measured outcomes for budgeted reporting."""
 
-    def __init__(self, batch, editor, baseline, anchor_logp, *, ablation="none", training=False):
+    def __init__(self, batch, editor, baseline, anchor_logp, *, ablation="none", training=False,
+                 kl_penalty=DEFAULT_KL_PENALTY):
         self.batch, self.editor, self.baseline, self.anchor_logp = batch, editor, baseline, anchor_logp
         self.ablation, self.training = ablation, training
+        self.kl_penalty = kl_penalty
         self.history = []
 
     def __call__(self, poses):
         score = self.batch.measure(self.editor, poses, self.anchor_logp)
         gold = self.batch.gold
         fitness = (objective(score, self.baseline, gold, self.ablation) if self.training else
-                   score.margin(gold) - self.baseline.margin(gold))
+                   verifier_score(score, self.baseline, gold, self.kl_penalty))
         self.history.append((fitness, score))
         return fitness
 
@@ -496,7 +508,7 @@ class DecentralizedController:
                 dynamic = torch.stack((best / LIMIT, trace, (gain[:, None, None] / .2).tanh().expand_as(best),
                                        torch.full_like(best, i / (i + 4.))), dim=-1)
                 _, drift, sigma, gate, credit = self._policy(features, dynamic, weights)
-                sigma = .08 + .52 * sigma.sigmoid()
+                sigma = .08 + .72 * sigma.sigmoid()
                 delta = .15 * drift.tanh() + sigma * eps
                 if self.ablation != "dense-no-credit":
                     priority = gate.mean(-1) + .75 * trace.abs().amax(-1) + .25 * gumbel
@@ -572,9 +584,9 @@ def parse_args(argv=None):
     parser.add_argument("--bank-dir", type=Path, help="Directory of indexed contrastive JSONL banks")
     parser.add_argument("--model-dir", type=Path, help="Pinned MiniCPM5-1B model snapshot")
     parser.add_argument("--device", default="cpu")
-    parser.add_argument("--out-dir", type=Path, default=Path("results/dwc_v2_seed42"))
+    parser.add_argument("--out-dir", type=Path, default=Path("results/dwc_v21_seed42"))
     parser.add_argument("--resume", type=Path)
-    parser.add_argument("--generations", type=int, default=120)
+    parser.add_argument("--generations", type=int, default=250)
     parser.add_argument("--max-length", type=int, default=MAX_LENGTH)
     parser.add_argument("--train-per-bank", type=int, default=TRAIN_PER_BANK)
     parser.add_argument("--holdout-per-bank", type=int, default=HOLDOUT_PER_BANK)

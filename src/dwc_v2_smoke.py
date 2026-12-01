@@ -2,11 +2,13 @@
 
 from collections import Counter
 from contextlib import ExitStack, closing
+from dataclasses import replace
 import json
 import math
 from pathlib import Path
 import random
 from tempfile import mkdtemp
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import torch
@@ -15,19 +17,23 @@ from torch import nn
 if __package__:
     from . import dwc_controller as v1
     from . import dwc_v2_controller as dwc
-    from .dwc_v2_data import (BANKS, EXCLUDED, MODELS, OFFICIAL, TOKENIZER_SHA, BalancedBanks, DecisionExample,
-                              benchmark_exclusions, load_banks, model_source, official_examples, words)
-    from .dwc_v2_training import es_generation, load_training_data, read_checkpoint, train
-    from .eval_dwc_v2 import (BaselineSettings, Evaluation, checkpoints, guided_run, legacy_rollout, native_legacy_basis,
-                              parse_args as evaluation_args, pooled_results, tune_baselines)
+    from .dwc_v2_data import (BANKS, EXCLUDED, MIN_PROTECTED_PROMPTS, MODELS, OFFICIAL, OFFICIAL_FORMATS, TOKENIZER_SHA,
+                              BalancedBanks, DecisionExample, benchmark_exclusions, json_digest, load_banks,
+                              model_source, official_checksum, official_examples, official_records, words)
+    from .dwc_v2_training import capture_prompt, es_generation, load_training_data, read_checkpoint, save_checkpoint, train
+    from .eval_dwc_v2 import (GUIDED_BASELINES, KL_MATCHED_ES_RADIUS, BaselineSettings, Evaluation, checkpoints,
+                              guided_run, legacy_rollout, native_legacy_basis, parse_args as evaluation_args,
+                              pooled_results, tune_baselines)
 else:
     import dwc_controller as v1
     import dwc_v2_controller as dwc
-    from dwc_v2_data import (BANKS, EXCLUDED, MODELS, OFFICIAL, TOKENIZER_SHA, BalancedBanks, DecisionExample,
-                             benchmark_exclusions, load_banks, model_source, official_examples, words)
-    from dwc_v2_training import es_generation, load_training_data, read_checkpoint, train
-    from eval_dwc_v2 import (BaselineSettings, Evaluation, checkpoints, guided_run, legacy_rollout, native_legacy_basis,
-                             parse_args as evaluation_args, pooled_results, tune_baselines)
+    from dwc_v2_data import (BANKS, EXCLUDED, MIN_PROTECTED_PROMPTS, MODELS, OFFICIAL, OFFICIAL_FORMATS, TOKENIZER_SHA,
+                             BalancedBanks, DecisionExample, benchmark_exclusions, json_digest, load_banks,
+                             model_source, official_checksum, official_examples, official_records, words)
+    from dwc_v2_training import capture_prompt, es_generation, load_training_data, read_checkpoint, save_checkpoint, train
+    from eval_dwc_v2 import (GUIDED_BASELINES, KL_MATCHED_ES_RADIUS, BaselineSettings, Evaluation, checkpoints,
+                             guided_run, legacy_rollout, native_legacy_basis, parse_args as evaluation_args,
+                             pooled_results, tune_baselines)
 
 
 def model_variants(source):
@@ -202,6 +208,15 @@ def test_basis(model, label, theta):
     finally:
         handle.remove()
     test_attention_pullback(model, prompt)
+    letter_row = replace(row, sequences=tuple(seq[:row.cut + 1] for seq in row.sequences), mc_letter=True)
+    letter_basis = capture_prompt(model, provider, letter_row)
+    changed_gold = capture_prompt(model, provider, replace(letter_row, gold=1))
+    assert torch.equal(letter_basis.features, changed_gold.features)
+    assert all(torch.equal(a.u, b.u) for a, b in zip(letter_basis.axes, changed_gold.axes, strict=True))
+    logits = model(prompt, use_cache=False).logits[0, -1].float()
+    top, runner_up = logits[list(letter_row.choice_tokens)].topk(2).values
+    gap = letter_basis.features[..., -1]
+    torch.testing.assert_close(gap, ((top - runner_up) / 4.).tanh().expand_as(gap))
     assert_frozen(model, original)
     print(f"PASS {label}: heads={heads}/{kv_heads}, head_dim={width}, calibrated axes, prompt-only capture, frozen weights")
     return provider, original
@@ -246,6 +261,21 @@ def test_ablations_and_generation(model, provider, theta):
     print("PASS all four ablations, label-free generation, and hook cleanup after a failed forward")
 
 
+def test_verifier():
+    baseline = dwc.Score(torch.tensor([[1., 0.]]), torch.zeros(1))
+    low_kl = dwc.Score(torch.tensor([[.25, .50]]), torch.tensor([.25]))
+    high_kl = dwc.Score(torch.tensor([[0., 1.]]), torch.tensor([4.]))
+    for penalty, expected in ((0., high_kl), (.5, low_kl)):
+        observations = iter((low_kl, high_kl))
+        batch = SimpleNamespace(gold=0, measure=lambda *_: next(observations))
+        oracle = dwc.DecisionOracle(batch, None, baseline, None, kl_penalty=penalty)
+        assert oracle(None).item() == 1.25 - penalty * .25
+        assert oracle(None).item() == 2. - penalty * 4.
+        selected = oracle.selected(2)
+        assert torch.equal(selected.nll, expected.nll) and torch.equal(selected.kl, expected.kl)
+    print("PASS verifier feedback and incumbent selection with KL coefficients 0.0 and 0.5")
+
+
 def test_search(model, provider, theta):
     row = sample_example()
     ctrl = dwc.DecentralizedController()
@@ -273,17 +303,20 @@ def test_search(model, provider, theta):
         handle = model.model.register_forward_pre_hook(observe, with_kwargs=True)
         try:
             with dwc.edit_basis(basis) as editor:
-                for method in (
+                methods = (
                     lambda f: ctrl.rollout(basis.features, theta.expand(trials, -1), noise, f),
                     lambda f: v1_result(f, captured, old_theta, noise),
                     lambda f: dwc.elitist_es(f, noise.perturbations, .35),
+                    lambda f: dwc.elitist_es(f, noise.perturbations, KL_MATCHED_ES_RADIUS),
                     lambda f: dwc.two_point_spsa(f, noise.perturbations, .5, .2),
-                ):
-                    seen.clear()
-                    result = guided_run(batch, clean, anchor, editor, noise, budgets, method)
-                    assert len(seen) == 40 and sum(seen) == 60 * batch.rows
-                    b0, b10, b20 = clean.margin(row.gold), result[10].margin(row.gold), result[20].margin(row.gold)
-                    assert (b0 <= b10).all() and (b10 <= b20).all()
+                )
+                for penalty in (.5, 0.):
+                    for method in methods:
+                        seen.clear()
+                        result = guided_run(batch, clean, anchor, editor, noise, budgets, method, kl_penalty=penalty)
+                        assert len(seen) == 40 and sum(seen) == 60 * batch.rows
+                        b10, b20 = (dwc.verifier_score(result[b], clean, row.gold, penalty) for b in budgets)
+                        assert (0 <= b10).all() and (b10 <= b20).all()
         finally:
             handle.remove()
     proposals = []
@@ -309,7 +342,7 @@ def test_search(model, provider, theta):
         pass
     else:
         raise AssertionError("SPSA accepted an odd budget")
-    print("PASS four search methods: B=10/20, 60 scored poses and 40 backbone calls at B=20 (3 trials, pose batch=2)")
+    print("PASS five search arms under both verifiers: 60 scored poses and 40 decoder calls at B=20")
 
 
 def v1_result(oracle, captured, theta, noise):
@@ -336,7 +369,7 @@ def test_sparse_gating(theta):
 
 def test_first_es_gradient(model, provider, initial):
     args = dwc.parse_args([])
-    assert (args.generations, args.pop_pairs, args.problems_per_gen, args.eval_every) == (120, 12, 5, 10)
+    assert (args.generations, args.pop_pairs, args.problems_per_gen, args.eval_every) == (250, 12, 5, 10)
     assert args.pose_batch == 12
     controller = dwc.DecentralizedController()
     theta = initial.clone()
@@ -368,7 +401,8 @@ def test_first_es_gradient(model, provider, initial):
 
 def same_state(a, b):
     if isinstance(a, torch.Tensor):
-        return torch.equal(a, b)
+        return (a.shape == b.shape and a.dtype == b.dtype
+                and torch.equal(a.reshape(-1).contiguous().view(torch.uint8), b.reshape(-1).contiguous().view(torch.uint8)))
     if isinstance(a, dict):
         return a.keys() == b.keys() and all(same_state(a[k], b[k]) for k in a)
     if isinstance(a, (list, tuple)):
@@ -381,7 +415,7 @@ def test_resume(model, provider):
     pools = {split: {"test": tuple(sample_example(f"{split}-{i}", i) for i in indices)}
              for split, indices in (("train", range(4)), ("holdout", (4,)), ("tune", (5,)))}
     banks = BalancedBanks(pools, "synthetic-fixture", {})
-    common = ["--pop-pairs", "2", "--steps", "3", "--problems-per-gen", "2", "--eval-every", "2",
+    common = ["--pop-pairs", "2", "--steps", "3", "--problems-per-gen", "2", "--eval-every", "3",
               "--pose-batch", "3", "--active-fraction", "0.15"]
     anchors = ((1, 16, 4), (1, 17, 6, 5))
 
@@ -401,14 +435,22 @@ def test_resume(model, provider):
     torch.default_generator.manual_seed(753)
     direct = run(work / "direct", 3)
     assert resumed["generation"] == 3 and not torch.equal(first["theta"], resumed["theta"])
-    assert same_state(resumed, direct)
+    assert first["schema"] == direct["schema"] == 3 and same_state(resumed, direct)
     for name in ("best.pt", "final.pt"):
         assert same_state(read_checkpoint(work / "split" / name), read_checkpoint(work / "direct" / name))
     eval_args = evaluation_args(["--cpu-smoke-test", "--checkpoint", f"current={work / 'direct/final.pt'}"])
     policies, _, _ = checkpoints(eval_args, torch.device("cpu"))
     controller, params = policies["current"]
     assert controller.active_fraction == .15 and torch.equal(params, direct["theta"])
-    print("PASS antithetic ES: bitwise resume through generation 3 and evaluation checkpoint loading")
+    legacy_schema = work / "schema2.pt"
+    save_checkpoint(legacy_schema, dict(first, schema=2))
+    try:
+        read_checkpoint(legacy_schema)
+    except ValueError as err:
+        assert "checkpoint schema 3" in str(err)
+    else:
+        raise AssertionError("Accepted a schema 2 checkpoint")
+    print("PASS bitwise resume of theta, Adam, and RNG through generation 3, plus schema 2 rejection")
 
 
 def test_evaluation(model, theta):
@@ -419,24 +461,46 @@ def test_evaluation(model, theta):
         def encode(text, add_special_tokens=True):
             return [1, 2, 3, len(text) % 19 + 4]
 
-    args = evaluation_args(["--cpu-smoke-test", "--budgets", "2", "4", "--trials", "2"])
-    assert (args.train_per_bank, args.holdout_per_bank, args.tune_per_bank, args.max_length, args.pose_batch) == (256, 6, 4, 256, 12)
+    defaults = evaluation_args(["--cpu-smoke-test"])
+    assert (defaults.train_per_bank, defaults.holdout_per_bank, defaults.tune_per_bank) == (256, 10, 6)
+    assert (defaults.prompt_format, defaults.kl_penalty, defaults.tier2_items) == ("mc_letter", .5, 100)
     controller = dwc.DecentralizedController()
     rng = torch.Generator().manual_seed(6)
     old = torch.randn(v1.NUM_PARAMS, generator=rng) * .1
     legacy = {"v1": (old, "none")}
     current = {"v2": (controller, theta)}
-    rows = [(sample_example(qid, i), False) for i, qid in enumerate(("a", "b"))]
-    with closing(Evaluation(model, Tokenizer(), current, legacy, BaselineSettings(), args)) as evaluator:
-        output = evaluator.evaluate("swag20", rows, tier1=True, guided_items=2)
-    pooled = pooled_results({"example": output}, current, legacy, args.budgets)
-    assert output["tier1"]["items"] == pooled["tier1_micro"]["items"] == 2
-    assert output["prompt_forwards"] == output["clean_forwards"] == 2 and output["b0_forwards"] == 4
-    assert all(out["items"] == 2 for out in pooled["tier2_official"].values())
-    assert "v2_vs_v1" in output["tier2"][4]["paired_ci95"]
-    grid = tune_baselines(model, [row for row, _ in rows], ((1, 5, 7), (1, 8, 9)), 0, args)
-    assert grid["items"] == 2 and len(grid["grid_scores"]) == 8 and grid["budgets"] == [2, 4]
-    print("PASS unified evaluator: shared prompt pass, native legacy B=0, matched subspace B>0, paired CIs, and tuning")
+    tokenizer = Tokenizer()
+    anchors = ((1, 5, 7), (1, 8, 9))
+    for prompt_format in OFFICIAL_FORMATS:
+        rows = []
+        for i, qid in enumerate(("a", "b", "c")):
+            row = sample_example(qid, i)
+            if prompt_format == "mc_letter":
+                row = replace(row, sequences=tuple(seq[:row.cut + 1] for seq in row.sequences), mc_letter=True)
+            clean, _ = dwc.DecisionBatch(model, row, anchors, 0).clean()
+            gold = (clean.nll.argmin().item() + int(i > 0)) % len(row.sequences)
+            rows.append(replace(row, gold=gold))
+        for penalty in (.5, 0.):
+            args = evaluation_args(["--cpu-smoke-test", "--budgets", "2", "4", "--trials", "2",
+                                    "--prompt-format", prompt_format, "--kl-penalty", str(penalty)])
+            grid = tune_baselines(model, rows, anchors, 0, args)
+            assert grid["items"] == 3 and len(grid["grid_scores"]) == 8 and grid["budgets"] == [2, 4]
+            assert grid["kl_penalty"] == penalty
+            for point in grid["grid_scores"]:
+                assert math.isclose(point["verifier_score"], point["margin_gain"] - penalty * point["anchor_kl"], abs_tol=1e-6)
+            settings = BaselineSettings(grid["es_radius"], grid["spsa_step"], grid["spsa_perturb"])
+            with closing(Evaluation(model, tokenizer, current, legacy, settings, args)) as evaluator:
+                output = evaluator.evaluate("arc_challenge", ((row, False) for row in rows), tier1=True, guided_items=2)
+            pooled = pooled_results({"arc_challenge": output}, current, legacy, args.budgets)
+            assert output["tier1"]["items"] == pooled["tier1_micro"]["items"] == 3
+            assert output["prompt_forwards"] == output["clean_forwards"] == 3 and output["b0_forwards"] == 6
+            for budget in args.budgets:
+                result = output["tier2"][budget]
+                assert result["items"] == pooled["tier2_official"][budget]["items"] == 2
+                assert set(result["per_item"]) == {"v2", "v1", *GUIDED_BASELINES}
+                assert all([row["id"] for row in records] == ["b", "c"] for records in result["per_item"].values())
+                assert "v2_vs_elitist_es_kl_matched" in result["paired_ci95"]
+    print("PASS paired evaluator and baseline tuning for both formats and both KL coefficients, including fixed-radius ES")
 
 
 def test_banks(args):
@@ -444,31 +508,30 @@ def test_banks(args):
 
     source, tokenizer, banks = load_training_data(args)
     assert banks.audit["tokenizer_sha256"] == TOKENIZER_SHA
-    assert banks.audit["protected_prompts"] >= 2672
+    assert banks.audit["protected_prompts"] >= MIN_PROTECTED_PROMPTS
     assert all(EXCLUDED.search(s) for s in ("arc/test/8", "OpenBookQA/train", "x/hellaswag_val/7", "x/swag/train"))
     exclusions = benchmark_exclusions()
     seen_ids, seen_prompts = set(), set()
     sizes = {"train": args.train_per_bank, "holdout": args.holdout_per_bank, "tune": args.tune_per_bank}
+    assert sizes == {"train": 256, "holdout": 10, "tune": 6}
     for split, groups in banks.pools.items():
         assert set(groups) == BANKS.keys()
         for bank, rows in groups.items():
             assert len(rows) == sizes[split]
             for row in rows:
+                assert row.prompt == row.basis_prompt == row.sequences[0][:row.cut]
                 text = tokenizer.decode(row.prompt, skip_special_tokens=True, clean_up_tokenization_spaces=False)
-                ids = row.sequences[0][:row.cut]
-                full = tokenizer.decode(ids, skip_special_tokens=True, clean_up_tokenization_spaces=False)
                 assert row.id not in seen_ids and not EXCLUDED.search(row.id)
-                assert not exclusions.matches(full) and not exclusions.matches(text)
+                assert not exclusions.matches(text)
                 assert row.id.startswith(BANKS[bank][2])
                 assert words(text) not in seen_prompts
-                if BANKS[bank][0] in ("cot_contrast", "mc_letter", "binary", "mc_label"):
-                    assert text.endswith("\nAnswer:") and row.basis_prompt is not None
+                assert row.mc_letter == (BANKS[bank][0] == "mc_letter")
                 seen_ids.add(row.id)
                 seen_prompts.add(words(text))
     defaults = dwc.parse_args([])
     draw_count = defaults.generations * defaults.problems_per_gen
     counts = Counter(row.bank for row in banks.rows("train", draw_count, defaults.order_seed))
-    assert counts == dict.fromkeys(BANKS, 60)
+    assert counts == dict.fromkeys(BANKS, 125)
     assert len(banks.rows("holdout")) == args.holdout_per_bank * len(BANKS)
     assert len(banks.rows("tune")) == args.tune_per_bank * len(BANKS)
     assert not ({r.id for r in banks.rows("tune")} & {r.id for r in banks.rows("holdout")})
@@ -476,10 +539,18 @@ def test_banks(args):
         path = model_source(key, source if key == "minicpm5_1b" else None)
         tok = AutoTokenizer.from_pretrained(path, local_files_only=True)
         for benchmark, (count, _) in OFFICIAL.items():
-            official = list(official_examples(tok, benchmark))
-            assert len(official) == count
+            continuation, letter = (list(official_examples(tok, benchmark, format=fmt)) for fmt in OFFICIAL_FORMATS)
+            assert len(continuation) == len(letter) == count
+            assert [(r.id, r.gold) for r, _ in continuation] == [(r.id, r.gold) for r, _ in letter]
+            letter_records = official_records(benchmark, "mc_letter")
+            assert json_digest(letter_records) == official_checksum(benchmark, "mc_letter")
+            for ((cont, _), (mc, _), (_, prompt, _, choices)) in zip(continuation, letter, letter_records, strict=True):
+                assert cont.prompt == cont.sequences[0][:cont.cut] and not cont.choice_tokens
+                assert mc.prompt == mc.sequences[0][:mc.cut] and len(mc.sequences) == len(cont.sequences) == len(choices)
+                assert "\nA. " in prompt and "\nB. " in prompt and prompt.endswith("\nAnswer:")
+                assert tuple(tok.decode([token]) for token in mc.choice_tokens) == choices
             if key == "minicpm5_1b":
-                assert sum(changed for _, changed in official) == 0
+                assert not any(changed for _, changed in continuation)
     try:
         load_banks(args.bank_dir, model_source("qwen25_1_5b"), tokenizer, exclusions, train=1, holdout=1, tune=1)
     except ValueError as ex:
@@ -488,7 +559,7 @@ def test_banks(args):
         raise AssertionError("Accepted an incompatible tokenizer")
     print(f"PASS real banks: at least {sum(sizes.values())} eligible rows in each of {len(BANKS)} banks, "
           f"{len(seen_ids)} unique IDs/prompts, zero split overlap, {draw_count} balanced draws, "
-          f"{banks.audit['protected_prompts']} exclusion prompts, 2,672 pinned items × 3 tokenizers")
+          f"{banks.audit['protected_prompts']} exclusion prompts, 2,672 pinned items × 2 formats × 3 tokenizers")
     print(json.dumps(banks.report(draw_count, defaults.order_seed), allow_nan=False))
     return source
 
@@ -508,6 +579,7 @@ def cpu_smoke_test(args):
         test_prompt_axes()
         test_norm_pullback()
         test_sparse_gating(theta)
+        test_verifier()
         for label, model in model_variants(source):
             provider, original = test_basis(model, label, theta)
             if label == "MHA":
@@ -517,4 +589,4 @@ def cpu_smoke_test(args):
                 test_evaluation(model, theta)
                 test_ablations_and_generation(model, provider, theta)
                 assert_frozen(model, original)
-    print("DWC-v2 CPU smoke test PASSED (zero backward calls and unchanged model state).", flush=True)
+    print("DWC-v2.1 CPU smoke test PASSED (zero backward calls and unchanged model state).", flush=True)

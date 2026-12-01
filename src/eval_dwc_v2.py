@@ -1,4 +1,4 @@
-"""Paired Tier 1 accuracy and matched-query Tier 2 control for DWC-v2."""
+"""Paired Tier 1 accuracy and matched-query Tier 2 control for DWC-v2.1."""
 
 import argparse
 from contextlib import closing, nullcontext
@@ -13,22 +13,26 @@ import torch
 
 if __package__:
     from . import dwc_controller as v1
-    from .dwc_v2_controller import (ANCHORS, POSE_BATCH, DecisionBatch, DecisionOracle, DecentralizedController,
+    from .dwc_v2_controller import (ANCHORS, DEFAULT_KL_PENALTY, POSE_BATCH, DecisionBatch, DecisionOracle, DecentralizedController,
                                     LinearBasis, LocalBasis, NoisePlan, PredictiveContrastBasis, Score, edit_basis,
-                                    elitist_es, two_point_spsa)
-    from .dwc_v2_data import (HOLDOUT_PER_BANK, MAX_LENGTH, MODELS, OFFICIAL, TRAIN_PER_BANK, TUNE_PER_BANK,
-                              file_digest, json_digest, model_source, official_examples, pad_token, swag_examples,
-                              tokenize_anchors)
-    from .dwc_v2_training import atomic_write, load_model, load_training_data, read_checkpoint
+                                    elitist_es, two_point_spsa, verifier_score)
+    from .dwc_v2_data import (HOLDOUT_PER_BANK, MAX_LENGTH, MODELS, OFFICIAL, OFFICIAL_FORMATS, OFFICIAL_SHARDS,
+                              TRAIN_PER_BANK, TUNE_PER_BANK, file_digest, json_digest, model_source,
+                              official_checksum, official_examples, pad_token, swag_examples, tokenize_anchors)
+    from .dwc_v2_training import atomic_write, capture_prompt, load_model, load_training_data, read_checkpoint
 else:
     import dwc_controller as v1
-    from dwc_v2_controller import (ANCHORS, POSE_BATCH, DecisionBatch, DecisionOracle, DecentralizedController,
+    from dwc_v2_controller import (ANCHORS, DEFAULT_KL_PENALTY, POSE_BATCH, DecisionBatch, DecisionOracle, DecentralizedController,
                                    LinearBasis, LocalBasis, NoisePlan, PredictiveContrastBasis, Score, edit_basis,
-                                   elitist_es, two_point_spsa)
-    from dwc_v2_data import (HOLDOUT_PER_BANK, MAX_LENGTH, MODELS, OFFICIAL, TRAIN_PER_BANK, TUNE_PER_BANK,
-                             file_digest, json_digest, model_source, official_examples, pad_token, swag_examples,
-                             tokenize_anchors)
-    from dwc_v2_training import atomic_write, load_model, load_training_data, read_checkpoint
+                                   elitist_es, two_point_spsa, verifier_score)
+    from dwc_v2_data import (HOLDOUT_PER_BANK, MAX_LENGTH, MODELS, OFFICIAL, OFFICIAL_FORMATS, OFFICIAL_SHARDS,
+                             TRAIN_PER_BANK, TUNE_PER_BANK, file_digest, json_digest, model_source,
+                             official_checksum, official_examples, pad_token, swag_examples, tokenize_anchors)
+    from dwc_v2_training import atomic_write, capture_prompt, load_model, load_training_data, read_checkpoint
+
+
+KL_MATCHED_ES_RADIUS = .20
+GUIDED_BASELINES = ("elitist_es", "elitist_es_kl_matched", "two_point_spsa")
 
 
 @dataclass(frozen=True)
@@ -88,7 +92,7 @@ def legacy_rollout(oracle, legacy_capture, theta, ablation, noise):
         raise ValueError("The matched DWC-v1 reference requires incumbent rollback")
     trials, modules, rank = noise[0].shape
     zero = theta.new_zeros(trials)
-    # The historical policy minimizes a scalar. Both policies receive only the same margin feedback.
+    # The historical policy minimizes a scalar, so reverse the shared verifier's sign.
     proxy = SimpleNamespace(score=lambda _gold, _cut, _axes, pose: -oracle(pose.reshape(trials, modules, rank)),
                             anchor_kl=lambda _axes, _pose: zero)
     example = SimpleNamespace(gold=None, cut=None)
@@ -118,8 +122,8 @@ def query_budget(batch, trials, budget):
 
 
 @torch.no_grad()
-def guided_run(batch, baseline, anchor_logp, editor, noise, budgets, method):
-    oracle = DecisionOracle(batch, editor, baseline, anchor_logp)
+def guided_run(batch, baseline, anchor_logp, editor, noise, budgets, method, *, kl_penalty):
+    oracle = DecisionOracle(batch, editor, baseline, anchor_logp, kl_penalty=kl_penalty)
     before, before_rows = batch.forwards, batch.forward_rows
     method(oracle)
     total = budgets[-1]
@@ -152,22 +156,24 @@ class Evaluation:
             self.legacy.close()
 
     def _capture(self, row):
-        prompt = torch.tensor([row.prompt], dtype=torch.long, device=self.device)
+        def capture(mode):
+            return capture_prompt(self.model, self.providers[mode], row)
+
         legacy = None
         if self.legacy is not None:
-            legacy, full = self.legacy.capture_with(lambda: self.providers["none"].capture(prompt))
+            legacy, full = self.legacy.capture_with(lambda: capture("none"))
             assert_legacy_order(self.legacy, full)
         else:
-            full = self.providers["none"].capture(prompt)
+            full = capture("none")
         captures = {"none": full}
-        captures.update({mode: provider.capture(prompt) for mode, provider in self.providers.items() if mode != "none"})
+        captures.update({mode: capture(mode) for mode in self.providers if mode != "none"})
         return captures, legacy
 
     @torch.no_grad()
     def evaluate(self, benchmark, entries, *, tier1, guided_items):
         b0_names = ("clean", *self.checkpoints, *self.legacy_checkpoints)
         b0 = {k: [] for k in b0_names} if tier1 else {}
-        guided_names = (*self.checkpoints, *self.legacy_checkpoints, "elitist_es", "two_point_spsa")
+        guided_names = (*self.checkpoints, *self.legacy_checkpoints, *GUIDED_BASELINES)
         guided = {b: {k: [] for k in guided_names} for b in self.args.budgets}
         ledger = {k: {"scored_poses": 0, "backbone_forwards": 0, "backbone_rows": 0} for k in guided_names}
         prompt_forwards = boundary_changes = guided_count = clean_forwards = b0_forwards = 0
@@ -206,7 +212,7 @@ class Evaluation:
             comparisons.extend((name, ref) for name in self.checkpoints for ref in self.legacy_checkpoints)
             result["tier1"] = summarize(b0, comparisons)
         if guided_count:
-            references = (*self.legacy_checkpoints, "elitist_es", "two_point_spsa")
+            references = (*self.legacy_checkpoints, *GUIDED_BASELINES)
             pairs = [(name, ref) for name in self.checkpoints for ref in references]
             result["tier2"] = {b: summarize(items, pairs) for b, items in guided.items()}
             result["tier2_ledger_at_max_budget"] = ledger
@@ -241,13 +247,14 @@ class Evaluation:
                        for k, (ctrl, theta) in self.checkpoints.items() if geometry(ctrl.ablation) == mode}
             if mode == "none":
                 methods["elitist_es"] = lambda f: elitist_es(f, noise.perturbations, tune.es_radius)
+                methods["elitist_es_kl_matched"] = lambda f: elitist_es(f, noise.perturbations, KL_MATCHED_ES_RADIUS)
                 methods["two_point_spsa"] = lambda f: two_point_spsa(f, noise.perturbations, tune.spsa_step, tune.spsa_perturb)
                 methods.update({k: (lambda f, theta=theta, ab=ab: legacy_rollout(f, legacy_capture, theta, ab,
                                                                               noise.perturbations))
                                 for k, (theta, ab) in self.legacy_checkpoints.items()})
             with edit_basis(basis) as editor:
                 for name, run in methods.items():
-                    scores = guided_run(batch, clean, anchor, editor, noise, args.budgets, run)
+                    scores = guided_run(batch, clean, anchor, editor, noise, args.budgets, run, kl_penalty=args.kl_penalty)
                     for b, score in scores.items():
                         out[b][name].append({"id": row.id, "scores": record_score(score, clean, row)})
                     for key, value in query_budget(batch, args.trials, args.budgets[-1]).items():
@@ -258,13 +265,14 @@ class Evaluation:
 @torch.no_grad()
 def tune_baselines(model, rows, anchors, padding, args):
     provider = PredictiveContrastBasis(model)
-    es = [(x,) for x in (.10, .20, .35, .50)]
+    es = [(x,) for x in (.10, KL_MATCHED_ES_RADIUS, .35, .50)]
     spsa = [(step, radius) for step in (.25, .50) for radius in (.10, .20)]
-    totals = {cfg: torch.zeros(2, dtype=torch.float64) for cfg in (*es, *spsa)}
+    grid_metrics = ("verifier_score", "flip_rate", "margin_gain", "anchor_kl")
+    totals = {cfg: torch.zeros(len(grid_metrics), dtype=torch.float64) for cfg in (*es, *spsa)}
     for row in rows:
         batch = DecisionBatch(model, row, anchors, padding, args.pose_batch)
         device = batch.device
-        basis = provider.capture(torch.tensor([row.prompt], dtype=torch.long, device=device))
+        basis = capture_prompt(model, provider, row)
         baseline, anchor = batch.clean()
         rng = torch.Generator(device=device).manual_seed(int(json_digest((args.seed, row.id))[:16], 16))
         noise = NoisePlan.draw(args.budgets[-1], args.trials, basis.features.shape[:2], rng)
@@ -272,16 +280,18 @@ def tune_baselines(model, rows, anchors, padding, args):
             for cfg in totals:
                 method = elitist_es if len(cfg) == 1 else two_point_spsa
                 scores = guided_run(batch, baseline, anchor, editor, noise, args.budgets,
-                                    lambda f: method(f, noise.perturbations, *cfg))
+                                    lambda f: method(f, noise.perturbations, *cfg), kl_penalty=args.kl_penalty)
                 for score in scores.values():
-                    metrics = record_score(score, baseline, row)
-                    totals[cfg] += torch.tensor([metrics[METRICS.index("flip_rate")], metrics[METRICS.index("margin_gain")]])
-    best_es = max(es, key=lambda x: totals[x].tolist())
-    best_spsa = max(spsa, key=lambda x: totals[x].tolist())
+                    metrics = dict(zip(METRICS, record_score(score, baseline, row)))
+                    value = verifier_score(score, baseline, row.gold, args.kl_penalty).mean().item()
+                    totals[cfg] += totals[cfg].new_tensor([value, *(metrics[key] for key in grid_metrics[1:])])
+    best_es = max(es, key=lambda cfg: totals[cfg][:2].tolist())
+    best_spsa = max(spsa, key=lambda cfg: totals[cfg][:2].tolist())
     denom = len(rows) * len(args.budgets)
     return {"es_radius": best_es[0], "spsa_step": best_spsa[0], "spsa_perturb": best_spsa[1], "items": len(rows),
             "ids_sha256": json_digest([r.id for r in rows]), "budgets": list(args.budgets), "trials": args.trials,
-            "grid_scores": [{"settings": cfg, "flip_rate": vals[0].item() / denom, "margin_gain": vals[1].item() / denom}
+            "kl_penalty": args.kl_penalty,
+            "grid_scores": [dict(settings=cfg, **dict(zip(grid_metrics, (vals / denom).tolist())))
                             for cfg, vals in totals.items()]}
 
 
@@ -298,7 +308,10 @@ def parse_args(argv=None):
     tiers.add_argument("--tier1-only", action="store_true")
     tiers.add_argument("--tier2-only", action="store_true")
     parser.add_argument("--benchmarks", nargs="+", choices=OFFICIAL, default=list(OFFICIAL))
-    parser.add_argument("--tier2-items", type=int, default=32)
+    parser.add_argument("--prompt-format", choices=OFFICIAL_FORMATS, default="mc_letter")
+    parser.add_argument("--kl-penalty", type=float, default=DEFAULT_KL_PENALTY,
+                        help="Tier 2 verifier's anchor KL coefficient. Use 0.0 for margin-only feedback.")
+    parser.add_argument("--tier2-items", type=int, default=100)
     parser.add_argument("--trials", type=int, default=4)
     parser.add_argument("--budgets", nargs="+", type=int, default=[10, 20])
     parser.add_argument("--pose-batch", type=int, default=POSE_BATCH)
@@ -314,6 +327,8 @@ def parse_args(argv=None):
     args.budgets = tuple(sorted(set(args.budgets)))
     if args.trials < 1 or args.pose_batch < 1 or args.tier2_items < 0 or any(b < 2 or b % 2 for b in args.budgets):
         parser.error("Expected positive trials and pose batch, nonnegative cohort size and positive even budgets")
+    if not math.isfinite(args.kl_penalty) or args.kl_penalty < 0:
+        parser.error("--kl-penalty must be finite and nonnegative")
     if len(set(args.benchmarks)) != len(args.benchmarks):
         parser.error("Each benchmark may be specified once")
     if not args.cpu_smoke_test:
@@ -330,7 +345,7 @@ def checkpoints(args, device):
     for specs, old in ((args.checkpoint, False), (args.legacy_checkpoint, True)):
         for spec in specs:
             name, sep, path = spec.partition("=")
-            if not sep or not name or not path or name in (*metadata, "clean", "elitist_es", "two_point_spsa"):
+            if not sep or not name or not path or name in (*metadata, "clean", *GUIDED_BASELINES):
                 raise ValueError(f"Expected a unique NAME=PATH checkpoint: {spec}")
             data = torch.load(path, map_location="cpu", weights_only=True) if old else read_checkpoint(Path(path))
             ablation = data.get("ablation", "none")
@@ -363,7 +378,7 @@ def pooled_results(results, current, legacy, budgets):
         result["tier1_macro_accuracy"] = {k: sum(d["results"][k]["accuracy"] for d in datasets) / len(datasets) for k in pooled}
     guided = [r["tier2"] for k, r in results.items() if "tier2" in r and k != "swag20"]
     if guided:
-        references = (*legacy, "elitist_es", "two_point_spsa")
+        references = (*legacy, *GUIDED_BASELINES)
         pairs = [(k, ref) for k in current for ref in references]
         result["tier2_official"] = {}
         for b in budgets:
@@ -405,6 +420,8 @@ def main(argv=None):
     tokenizer = AutoTokenizer.from_pretrained(source, local_files_only=True)
     current, legacy, metadata = checkpoints(args, device)
     raw_tuning = json.loads(args.tuning_json.read_bytes()) if args.tuning_json else {}
+    if args.tuning_json and raw_tuning.get("kl_penalty") != args.kl_penalty:
+        raise ValueError("Evaluation and baseline tuning must use the same --kl-penalty")
     if raw_tuning and raw_tuning["budgets"] != list(args.budgets):
         raise ValueError("Evaluation and baseline tuning must use the same feedback budgets")
     if raw_tuning and any(metadata[name]["data_sha256"] != raw_tuning["data_sha256"] for name in current):
@@ -415,17 +432,24 @@ def main(argv=None):
               "tokenizer_sha256": file_digest(source / "tokenizer.json"),
               "checkpoints": metadata, "pairs": results, "metrics_order": METRICS,
               "trials": args.trials, "budgets": args.budgets, "seed": args.seed, "tuning": raw_tuning or vars(tuning),
-              "feedback": "gold margin gain", "cohort_size_per_official_task": args.tier2_items}
+              "prompt_format": args.prompt_format, "kl_penalty": args.kl_penalty,
+              "feedback": "gold margin gain - kl_penalty * anchor KL" if args.kl_penalty else "gold margin gain",
+              "elitist_es_kl_matched_radius": KL_MATCHED_ES_RADIUS, "cohort_size_per_official_task": args.tier2_items}
     with closing(Evaluation(load_model(source, device), tokenizer, current, legacy, tuning, args)) as suite:
         for benchmark in args.benchmarks:
             print(f"Evaluating {benchmark}", flush=True)
-            results[benchmark] = suite.evaluate(benchmark, official_examples(tokenizer, benchmark), tier1=not args.tier2_only,
-                                                  guided_items=0 if args.tier1_only else args.tier2_items)
+            entries = official_examples(tokenizer, benchmark, format=args.prompt_format)
+            result = suite.evaluate(benchmark, entries, tier1=not args.tier2_only,
+                                    guided_items=0 if args.tier1_only else args.tier2_items)
+            results[benchmark] = {"prompt_format": args.prompt_format,
+                                  "dataset_revision": OFFICIAL_SHARDS[benchmark][1],
+                                  "records_sha256": official_checksum(benchmark, args.prompt_format), **result}
             write_json(target, report)
         if not args.tier1_only:
             print("Evaluating pinned SWAG 20", flush=True)
-            results["swag20"] = suite.evaluate("swag20", ((row, False) for row in swag_examples(tokenizer)),
-                                               tier1=False, guided_items=20)
+            results["swag20"] = {"prompt_format": "continuation", **suite.evaluate(
+                "swag20", ((row, False) for row in swag_examples(tokenizer)), tier1=False, guided_items=20,
+            )}
     report["pooled"] = pooled_results(results, current, legacy, args.budgets)
     write_json(target, report)
 

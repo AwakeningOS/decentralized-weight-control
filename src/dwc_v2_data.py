@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import random
 import re
+from string import ascii_uppercase
 import struct
 import unicodedata
 
@@ -30,11 +31,18 @@ OFFICIAL = {
     "openbookqa": (500, "5999123beb840e7b0a9def6eff054396fad178feb2390e32f434aa036b6cb2a5"),
     "hellaswag": (1000, "aa132fcb8911c55c303a76a27f330a4da8a8ad0af6fd9c241fbc9cda80cc12c1"),
 }
+OFFICIAL_FORMATS = ("continuation", "mc_letter")
+MC_LETTER_SHA256 = {
+    "arc_challenge": "42cb6eee236c9292466a86949b11fe64c9306a94205609e769f0bef42a36be3b",
+    "openbookqa": "d06f93e78f14d46efe30543626e5d4c66369654d97090d50fe5de090414264f1",
+    "hellaswag": "ce74eaec90be9b6e485f035c2b3df215ef6e699ccc855618640533144feb0d91",
+}
 TOKENIZER_SHA = "3e065a558a034185fe299917b398685c1facd0169a9eea1e629eb30c171fed81"
+MIN_PROTECTED_PROMPTS = 23_651
 MAX_LENGTH = 256
 TRAIN_PER_BANK = 256
-HOLDOUT_PER_BANK = 6
-TUNE_PER_BANK = 4
+HOLDOUT_PER_BANK = 10
+TUNE_PER_BANK = 6
 BANKS = {
     "sciq": ("mc_letter", (4,), "sciq/"),
     "qasc": ("mc_cont", (8,), "qasc/"),
@@ -51,9 +59,6 @@ EXCLUDED = re.compile(
     r"(?:^|[^a-z0-9])(?:ai2[_-]?arc|arc(?:[_-]?(?:challenge|easy))?|open[_-]?book[_-]?qa|obqa|"
     r"hella(?:[_-]?swag)?|swag)(?:[^a-z]|$)", re.I,
 )
-OPTION_LINE = re.compile(r"(?m)^\s*(?:\(?A\)|A[.:])\s+")
-LABEL_LINE = re.compile(r"(?m)^Labels:\s*")
-ANSWER_LINE = re.compile(r"(?m)^Answer:")
 
 
 def digest(data):
@@ -76,7 +81,7 @@ class DecisionExample:
     cut: int
     gold: int
     bank: str = ""
-    basis_prompt: tuple[int, ...] | None = None
+    mc_letter: bool = False
 
     def __post_init__(self):
         if len(self.sequences) < 2 or type(self.gold) is not int or not 0 <= self.gold < len(self.sequences):
@@ -84,12 +89,20 @@ class DecisionExample:
         prefix = self.sequences[0][:self.cut]
         if self.cut < 1 or any(len(seq) <= self.cut or seq[:self.cut] != prefix for seq in self.sequences):
             raise ValueError(f"{self.id} has an invalid or mismatched scoring prefix")
-        if self.basis_prompt is not None and not self.basis_prompt:
-            raise ValueError(f"{self.id} has an empty basis prompt")
+        if self.mc_letter and any(len(seq) != self.cut + 1 for seq in self.sequences):
+            raise ValueError(f"{self.id} requires single-token choice letters")
+
+    @property
+    def basis_prompt(self):
+        return self.sequences[0][:self.cut]
 
     @property
     def prompt(self):
-        return self.basis_prompt if self.basis_prompt is not None else self.sequences[0][:self.cut]
+        return self.basis_prompt
+
+    @property
+    def choice_tokens(self):
+        return tuple(seq[self.cut] for seq in self.sequences) if self.mc_letter else ()
 
 
 @lru_cache(maxsize=None)
@@ -118,33 +131,52 @@ def parquet_rows(path, columns=None):
         yield from batch.to_pylist()
 
 
+def official_checksum(benchmark, format):
+    if format == "continuation":
+        return OFFICIAL[benchmark][1]
+    if format == "mc_letter":
+        return MC_LETTER_SHA256[benchmark]
+    raise ValueError(f"Unknown official prompt format: {format}")
+
+
 @lru_cache(maxsize=None)
-def official_records(benchmark):
+def official_records(benchmark, format="continuation"):
+    checksum = official_checksum(benchmark, format)
     name, revision, shard = OFFICIAL_SHARDS[benchmark]
     source = dataset_snapshot(name, revision) / f"{shard}-00000-of-00001.parquet"
-    count, checksum = OFFICIAL[benchmark]
+    count = OFFICIAL[benchmark][0]
     records = []
     for row in parquet_rows(source):
         if benchmark == "hellaswag":
-            record = (f"hellaswag_{row['ind']}", row["ctx"], int(row["label"]), [" " + e for e in row["endings"]])
+            qid, stem, gold, options = f"hellaswag_{row['ind']}", row["ctx"], int(row["label"]), row["endings"]
         else:
             labels = row["choices"]["label"]
             gold = labels.index(row["answerKey"])
-            choices = [" " + c for c in row["choices"]["text"]]
+            options = row["choices"]["text"]
             if benchmark == "arc_challenge":
-                record = (f"arc_{row['id']}", f"Question: {row['question']}\nAnswer:", gold, choices)
+                qid, stem = f"arc_{row['id']}", row["question"]
             else:
-                record = (f"obqa_{row['id']}", row["question_stem"], gold, choices)
-        records.append(record)
+                qid, stem = f"obqa_{row['id']}", row["question_stem"]
+        if format == "mc_letter":
+            # ARC includes three- and five-option items. Relabel every source option in order.
+            letters = ascii_uppercase[:len(options)]
+            option_list = "\n".join(f"{letter}. {text}" for letter, text in zip(letters, options, strict=True))
+            prompt = f"Question: {stem}\n{option_list}\nAnswer:"
+            choices = tuple(f" {letter}" for letter in letters)
+        else:
+            prompt = f"Question: {stem}\nAnswer:" if benchmark == "arc_challenge" else stem
+            choices = [" " + text for text in options]
+        records.append((qid, prompt, gold, choices))
         if len(records) == count:
             break
     if len(records) != count or len({record[0] for record in records}) != count or json_digest(records) != checksum:
-        raise ValueError(f"{benchmark} differs from the pinned Tier 1 items or order")
+        raise ValueError(f"{benchmark}/{format} differs from the pinned Tier 1 items or order")
     return tuple(records)
 
 
-def official_examples(tokenizer, benchmark):
-    for qid, text, gold, choices in official_records(benchmark):
+def official_examples(tokenizer, benchmark, format="continuation"):
+    mc_letter = format == "mc_letter"
+    for qid, text, gold, choices in official_records(benchmark, format):
         prompt = tuple(tokenizer.encode(text, add_special_tokens=True))
         has_boundary_change = False
         sequences = []
@@ -154,7 +186,9 @@ def official_examples(tokenizer, benchmark):
                 ids = prompt + tuple(tokenizer.encode(choice, add_special_tokens=False))
                 has_boundary_change = True
             sequences.append(ids)
-        yield DecisionExample(qid, tuple(sequences), len(prompt), gold, benchmark), has_boundary_change
+        if mc_letter and len(set(sequences)) != len(choices):
+            raise ValueError(f"{qid} requires distinct single-token choice letters")
+        yield DecisionExample(qid, tuple(sequences), len(prompt), gold, benchmark, mc_letter), has_boundary_change
 
 
 def swag_examples(tokenizer):
@@ -218,7 +252,10 @@ def benchmark_exclusions():
         data = json.loads(path.read_bytes())
         for split in ("train", "test"):
             prompts.extend(row["prompt"] for row in data[split])
-    return PromptExclusions(prompts)
+    exclusions = PromptExclusions(prompts)
+    if exclusions.count < MIN_PROTECTED_PROMPTS:
+        raise ValueError(f"Expected at least {MIN_PROTECTED_PROMPTS} protected prompts, found {exclusions.count}")
+    return exclusions
 
 
 def tokenize_anchors(tokenizer, texts):
@@ -245,7 +282,7 @@ def _parse_bank_row(row, name, vocab_size):
     cut = entries[0][1]
     if any(c != cut or any(type(t) is not int or not 0 <= t < vocab_size for t in ids) for ids, c in entries):
         raise ValueError(f"Unequal cuts or invalid tokenizer IDs at {qid}")
-    return DecisionExample(qid, tuple(tuple(ids) for ids, _ in entries), cut, row["gold"], name)
+    return DecisionExample(qid, tuple(tuple(ids) for ids, _ in entries), cut, row["gold"], name, task_type == "mc_letter")
 
 
 class BalancedBanks:
@@ -319,17 +356,6 @@ def load_banks(bank_dir, model_dir, tokenizer, exclusions, *, train=TRAIN_PER_BA
                 if exclusions.matches(prompt_text):
                     skipped["benchmark_prompt"] += 1
                     continue
-                boundary = {"mc_letter": OPTION_LINE, "mc_label": LABEL_LINE, "binary": LABEL_LINE,
-                            "cot_contrast": ANSWER_LINE}.get(task_type)
-                if boundary is not None:
-                    marker = boundary.search(prompt_text)
-                    if marker is None:
-                        skipped["basis_boundary"] += 1
-                        continue
-                    clean_text = prompt_text[:marker.start()].rstrip() + "\nAnswer:"
-                    basis_prompt = tuple(tokenizer.encode(clean_text, add_special_tokens=True))
-                    example = DecisionExample(example.id, example.sequences, example.cut, example.gold, name, basis_prompt)
-                    prompt_text = clean_text
                 content = words(prompt_text)
                 if not content or example.id in seen_ids or content in seen_prompts:
                     skipped["duplicate_or_empty"] += 1

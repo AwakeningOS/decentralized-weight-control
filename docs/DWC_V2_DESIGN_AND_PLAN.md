@@ -1,6 +1,6 @@
-# Decentralized Weight Control v2 の設計と実験計画
+# Decentralized Weight Control v2.1 の設計と実験計画
 
-Decentralized Weight Control（DWC）は、凍結した言語モデルの線形層に、入力ごとに選んだ低ランク更新を適用する。DWC-v2 の目標は、プロンプトだけで更新する $B=0$ では選択式の正答率を上げ、スカラー評価を得られる $B>0$ では同じ基底と同じ評価回数で探索する手法より多くの誤答を訂正することである。学習する変数は全モジュールで共有する 757 個のポリシーパラメータで、ベースモデルには順伝播時の加算で介入する。計画の計算資源はローカルの RTX 3090 1 枚で、Colab の消費は 0 CU とする。
+Decentralized Weight Control（DWC）は、凍結した言語モデルの線形層に、入力ごとに選んだ低ランク更新を適用する。$B=0$ ではプロンプトから求めた更新で選択式の正答率を測る。スカラー評価を得られる $B>0$ では、同じ基底と同じ評価回数で探索する手法と誤答訂正率を比較する。DWC-v2.1 は基底を作る入力と採点の共通 prefix をそろえ、2 種類のプロンプト形式と 2 種類の評価関数を用いる。学習する変数は全モジュールで共有する 757 個のポリシーパラメータである。
 
 ## DWC-v1 から分かったこと
 
@@ -28,11 +28,11 @@ HellaSwag では正解 NLL が 3 seed 平均で 0.00447 下がり、正答率は
 | Spall / Salimans et al. `two-point SPSA` / `antithetic evolution strategies` | SPSA は各反復で 2 点の観測を使う。ES は共通乱数を使った摂動評価を実装できる。 [SPSA](https://ieeexplore.ieee.org/document/119632/) · [Evolution Strategies](https://arxiv.org/abs/1703.03864) | 各ポーズを実測し、固定予算内で選んだ解を比較する。 |
 | Wakayama `test-time training query relevant subspace` | 線形ガウス近似の下で、プロンプトによって更新方向と更新量を適応させる根拠を与えた。 [A Decision-Theoretic View of Test-Time Training](https://proceedings.mlr.press/v306/wakayama26a.html) | 局所線形化で作る方向と、学習したセンサー・探索則を組み合わせると、実際の候補順位が改善するかを測る。 |
 
-主仮説は、予測対比方向、方向と対応する局所センサー、マージンに基づく学習を組み合わせると、正解に対する相対的なスコアが上がるというものである。次の仮説は、限られたフィードバックを少数モジュールの摂動に対応付けると、同じ係数空間での訂正率が上がるというものである。研究の評価単位はこの組み合わせ全体とし、最初の pilot で効果を確認できた場合に各要素を介入で調べる。
+予測対比方向と局所特徴を入力に、正解マージンを学習目的に使うことで、選択肢の順位の改善を試みる。探索では、各クエリで限られた数のモジュールだけを変える。対照実験で、同じ係数空間と評価予算を使う探索法に対する訂正率と KL の差を測る。
 
 ## 基底と制御のインターフェース
 
-`BasisProvider.capture(prompt_ids)` は 1 件のプロンプトの整数テンソルだけを受け取る。返す `LocalBasis` は、各線形層の $U_m\in\mathbb{R}^{d_{out}\times R}$、$V_m\in\mathbb{R}^{d_{in}\times R}$、スケール $s_m\in\mathbb{R}^R$、正規化済みセンサー $S_m\in[-1,1]^{R\times16}$ を持つ。`DecentralizedController` は $S_m$、ポリシーパラメータ、探索時のノイズとスカラー評価を受け取る。同じセンサー契約を満たせば、基底の作り方やモジュール数、$R$ を変えられる。`edit_basis` が実際のモジュールと基底を結び付け、順伝播の出力に $(xV_m\odot s_m\odot c_m)U_m^\top$ を加える。 [実装](../src/dwc_v2_controller.py)
+`BasisProvider.capture(prompt_ids, choice_tokens=...)` は 1 件のプロンプトを受け取る。文字選択式では、入力に表示した選択肢のラベルに対応するトークン ID も渡す。返す `LocalBasis` は、各線形層の $U_m\in\mathbb{R}^{d_{out}\times R}$、$V_m\in\mathbb{R}^{d_{in}\times R}$、スケール $s_m\in\mathbb{R}^R$、正規化済み局所特徴 $S_m\in[-1,1]^{R\times16}$ を持つ。`DecentralizedController` は $S_m$、ポリシーパラメータ、探索時のノイズとスカラー評価を受け取る。`edit_basis` が実際のモジュールと基底を結び付け、順伝播の出力に $(xV_m\odot s_m\odot c_m)U_m^\top$ を加える。 [実装](../src/dwc_v2_controller.py)
 
 テキスト生成では、制御の入口にプロンプトを 1 件渡し、固定した初回ポーズを生成の順伝播に適用できる。
 
@@ -46,7 +46,7 @@ with edit_basis(basis) as editor:
 
 ### Predictive Contrast Basis
 
-プロンプトの順伝播 1 回で、最終位置の隠れ状態、最終正規化の入力、各モジュールの入出力を取得する。`lm_head` から得た上位トークンを $t_1,\dots,t_8$ とし、$a_j$ を対応する読み出し重みとする。$a_1-a_2$ と $a_1-\sum_{j=2}^{8}\operatorname{softmax}(\ell_{2:8})_j a_j$ の 2 方向を最終正規化の入力へ写し戻し、単位ベクトル $d_1,d_2$ とする。RMSNorm の場合、仮に $g=\gamma\odot d$、$r=\sqrt{\operatorname{mean}(x^2)+\epsilon}$ とおくと、転置 Jacobian 積は $[g-x(x^\top g)/(d_{model}r^2)]/r$ になる。LayerNorm では $x,g$ を中心化して同様に計算する。 [RMSNorm の原著](https://arxiv.org/abs/1910.07467)
+プロンプトの順伝播 1 回で、最終位置の隠れ状態、最終正規化の入力、各モジュールの入出力を取得する。文字選択式では全ラベルを最終位置の logit の降順に並べ、その他の入力では語彙の上位 8 トークンを選ぶ。これを $t_1,\dots,t_K$ とし、$a_j$ を対応する読み出し重みとする。$a_1-a_2$ と $a_1-\sum_{j=2}^{K}\operatorname{softmax}(\ell_{2:K})_j a_j$ の 2 方向を最終正規化の入力へ写し戻し、単位ベクトル $d_1,d_2$ とする。RMSNorm では $g=\gamma\odot d$、$r=\sqrt{\operatorname{mean}(x^2)+\epsilon}$ とおくと、転置 Jacobian 積は $[g-x(x^\top g)/(d_{model}r^2)]/r$ になる。LayerNorm では $x,g$ を中心化して同様に計算する。 [RMSNorm の原著](https://arxiv.org/abs/1910.07467)
 
 | 投影 | 出力空間への対比方向の写像 |
 | --- | --- |
@@ -79,114 +79,142 @@ MiniCPM5-1B は query 投影幅 2,048 と残差幅 1,536 が異なるため、he
 
 共有ポリシーは静的 16 特徴と探索時の 4 特徴を連結した $z$ を受け取る。幅 16 の 2 本の変換を要素ごとに乗算し、$h=\tanh(zW_u+b_u)\odot\tanh(zW_v+b_v)$ を $hW_o+b_o$ で 5 出力に写す。乗算によって不確実性と対比方向への整列の相互作用を表現できる。パラメータ数は $2(20\cdot16+16)+(16\cdot5+5)=757$ である。
 
-$B=0$ では探索時特徴を 0 にして `0.35*tanh(initial)` を 1 回返す。$B>0$ ではこのポーズを第 1 クエリとし、以降は各軸のドリフト、探索幅、トレース係数をポリシーから得る。ゲート、トレース、Gumbel ノイズから求めた優先度の上位 $k=\max(1,\min(M,\operatorname{round}(0.25M)))$ モジュールだけを incumbent から動かす。$M$ は対象モジュール数で、割合は `--active-fraction` で指定する。評価差を $\Delta f=f(c')-f(c^*)$ とし、方向トレースは $e\leftarrow0.8e+0.2(c'-c^*)\tanh(\Delta f/0.2)$ で更新する。改善したポーズだけを incumbent に採用する。
+$B=0$ では探索時特徴を 0 にして `0.35*tanh(initial)` を 1 回返す。$B>0$ ではこの係数ベクトルを第 1 クエリとし、以降は各軸のドリフト、探索幅、トレース係数をポリシーから得る。探索幅は出力 $s$ から $0.08+0.72\,\operatorname{sigmoid}(s)$ で求める。ゲート、トレース、Gumbel ノイズから求めた優先度の上位 $k=\max(1,\min(M,\operatorname{round}(0.25M)))$ モジュールだけを現在の最良候補から動かす。$M$ は対象モジュール数で、割合は `--active-fraction` で指定する。評価差を $\Delta f=f(c')-f(c^*)$ とし、方向トレースは $e\leftarrow0.8e+0.2(c'-c^*)\tanh(\Delta f/0.2)$ で更新する。評価が改善した候補を新しい最良候補に採用する。
 
 係数を $[-2.5,2.5]$ に制限する。モデルの本体と正規化・マスク・Attention kernel は既存の decoder で実行する。局所線形化とセンサーは FP32、3090 での順伝播は BF16、スコアと Adam は FP32 とする。基底の利得とセンサーに使う薄い積 $W[e_0,V]$ は重みの dtype で計算する。記録したアクティベーションは射影入力の末尾 16 位置と、attention に使うプロンプト全体の K/V および数点の末尾値である。1 ポーズあたりの追加線形演算はトークンごとに $O(\sum_m R(d_{in,m}+d_{out,m}))$。基底作成時の K/V 演算はプロンプト長に比例する。既定の学習設定では最大 12 ポーズ × 10 入力行 × 256 トークンを 1 バッチに入れ、語彙 logits は採点する位置を 128 個ずつ処理する。係数とモデル重みはいずれも逆伝播で更新しない。
 
-## データ契約と学習目的
+## データと学習目的
 
-バンクの 1 行は `id`、`task_type`、`gold`（0 始まりの選択肢番号）、`sequences` を持つ。各要素は `[token_ids, cut]`。全選択肢の `cut` と `token_ids[:cut]` が一致し、全選択肢に採点する継続部分が存在することを確認する。`.idx` は little-endian の 64 bit バイトオフセットである。バンク、manifest、MiniCPM5-1B の `tokenizer.json` の SHA-256 は `3e065a558a034185fe299917b398685c1facd0169a9eea1e629eb30c171fed81` で一致する。Qwen にはそのモデルの tokenizer で評価問題を入力する。
+バンクの各行は `id`、`task_type`、`gold`（0 始まりの選択肢番号）、`sequences` を持つ。各選択肢は `[token_ids, cut]` の組である。共通 prefix は `sequences[0][:cut]` で、全選択肢がその後に採点対象のトークンを持つ。基底にもこの共通 prefix を使う。表示された選択肢、候補ラベルの一覧、採点開始位置までの共有推論文を含む。正解番号は採点と学習報酬に使い、文字選択式の基底には全候補のラベルを同じ条件で渡す。`.idx` は little-endian の 64 bit バイトオフセットである。バンクに付属する tokenizer とモデルの `tokenizer.json` を、manifest に記録した MiniCPM5-1B の SHA-256 と照合する。 [バンクローダー](../src/dwc_v2_data.py)
 
-| 採用バンク | 型と選択肢数 | 基底用プロンプトの境界 |
-| --- | --- | --- |
-| `sciq`, `race`, `stem_medmcqa` | `mc_letter`、4 | 選択肢リストを除いた問題・文脈と `Answer:` |
-| `qasc`, `wino` | `mc_cont`、8 / 2 | 共通 `cut` |
-| `boolq`, `mnli`, `anli` | `binary`、2 / `mc_label`、3 / 3 | ラベル列を除いた文脈と `Answer:` |
-| `gsm_contrast`, `math_contrast` | `cot_contrast`、2–3 | 最初の `Answer:` まで。共有 prefix 内の解答途中の推論を除く。 |
+| 採用バンク | 採点形式と選択肢数 |
+| --- | --- |
+| `sciq`、`race`、`stem_medmcqa` | 文字選択式、4 |
+| `qasc`、`wino` | 継続文、8 / 2 |
+| `boolq`、`mnli`、`anli` | 分類ラベル、2 / 3 / 3 |
+| `gsm_contrast`、`math_contrast` | 共有推論文に続く候補、2–3 |
 
-採点は元の `cut` から行い、基底用のトークン列は上表の境界までに限定する。`stem_nemotron_mc` は 2 行、`cloze` は 1 候補で `gold` がないため、均等な対比データの構成から外した。数学バンクは GSM train と NuminaMath を識別できる ID 系列だけを採用する。ARC、OpenBookQA、HellaSwag、SWAG は全 split を採用元から除外する。加えて、キャッシュ済みの ARC・OpenBookQA・HellaSwag の本文とリポジトリに固定された SWAG の train/test のプロンプトを正規化し、採用候補の prefix に含まれる完全一致を除く。これは出典と完全一致の監査であり、別出典の言い換えは残り得る。 [バンクローダーと評価セットの固定値](../src/dwc_v2_data.py)
+`EXCLUDED` とバンクごとの ID の接頭辞で出典を確認し、ARC、OpenBookQA、HellaSwag、SWAG を採用元から除外する。キャッシュに固定されたデータと SWAG の固定集合から、23,651 種の正規化した問題文・文脈を照合対象とする。共通 prefix 内に正規化後の問題文全体が一致する候補を除外する。監査の範囲は出典と完全一致である。 [除外条件](../src/dwc_v2_data.py)
 
-1 バンクにつき学習 256 行、holdout 6 行、tuning 4 行を選ぶ。ID と正規化した基底用プロンプトの重複を全バンク・全 split で除く。各候補の最大長は 256 トークンで、全 10 バンクから条件を満たす 266 行を確保した。データ分割と学習の順序はポリシー seed によらず固定する。Stage A の学習は 10 バンクから順番に 600 問を取り出し、各バンク 60 問（10.0%）を使う。holdout は計 60 問、tuning は計 40 問である。実行時に採用比率、除外数、データ fingerprint を表示する。
+1 バンクにつき学習 256 件、holdout 10 件、探索設定の調整用に 6 件を選ぶ。最長系列は 256 トークンで、ID と正規化した共通 prefix は全 10 バンク・全 split にわたって一意である。学習は各バンクから順番に取り出し、250 generations で 1,250 件、各バンク 125 件を使う。holdout は計 100 件、調整用の分割は計 60 件である。分割と学習順はポリシー seed から独立しており、実行ログにデータの SHA-256 と除外件数を記録する。
 
-選択肢 $j$ の継続部分の平均トークン NLL を $L_j$、正解を $y$ とし、マージン $m(c)=\min_{j\ne y}L_j(c)-L_y(c)$ を用いる。選択は最小 NLL の添字とし、同値の場合は先頭の選択肢を採用する。凍結時からのマージン改善に、滑らかな正誤境界項と、誤答から正解へ変わると加点し逆の変化で減点する離散項を加える。
+選択肢 $j$ の採点区間の平均トークン NLL を $L_j$、正解を $y$ とし、正解マージンは $m(c)=\min_{j\ne y}L_j(c)-L_y(c)$ とする。予測は最小 NLL の選択肢とし、同値の場合は先頭を採用する。学習報酬 $F(c)$ は、凍結時からのマージン改善、正誤境界付近の滑らかな報酬、正誤が変わったときの離散報酬、アンカー分布の KL 罰則を合わせた値である。
 
 $$
 F(c)=m(c)-m(0)+0.25[\sigma(m(c)/0.2)-\sigma(m(0)/0.2)]
 +0.25[\mathbf{1}_{correct(c)}-\mathbf{1}_{correct(0)}]-0.5\,\mathrm{KL}(p_0\Vert p_c).
 $$
 
-KL は独立した短いアンカー 2 本の最終位置で平均する。候補とアンカーはポーズごとに同じバッチで採点する。学習報酬は第 1 ポーズの $0.6F(c_{B=0})$ と、6 クエリ中の incumbent の $0.4F(c^*)$ の和である。3 つの重み行列を $\mathcal{N}(0,0.08^2)$、バイアスを 0 で初期化する。1 generation あたり 12 組の antithetic ES に同じ 5 問と対内で同じ探索乱数を与える。候補 24 個を `pose_batch=12` で処理するため、1 問の探索 1 ステップを decoder 2 回で採点する。$\sigma_{ES}=0.05$。ES 推定勾配を L2 ノルム 1 に clip し、Adam（LR 0.02、$\beta=(0.9,0.999)$、$\epsilon=10^{-8}$、L2 係数 0.005）に渡す。120 generations の学習中、generation 1 と 10 の倍数で holdout 60 問を採点し、最良チェックポイントを選ぶ。
+KL は独立した短いアンカー 2 本の最終位置で平均する。学習では初回提案を $0.6$、6 クエリ後の最良候補を $0.4$ で重み付けした $F$ を使う。3 つの重み行列を $\mathcal{N}(0,0.08^2)$、バイアスを 0 で初期化する。各 generation で 5 問を使い、12 組の antithetic ES 候補を対内で共通の探索乱数により採点する。候補 24 個は `pose_batch=12` で処理する。$ \sigma_{\rm ES}=0.05$、推定勾配の L2 ノルム上限は 1、Adam の学習率は 0.02、$\beta=(0.9,0.999)$、$\epsilon=10^{-8}$、L2 係数は 0.005 とする。generation 1 と 10 の倍数で holdout を評価し、同じ $0.6/0.4$ の重み付き報酬でチェックポイントを選ぶ。
 
-`best.pt` と `final.pt` は同じディレクトリに原子的に書く。schema 2 は 757 パラメータのポリシー、Adam、generation、`active_fraction` を含む実効設定、ablation、best score、探索 RNG と CPU/Python RNG を記録する。GPU 実行時はデバイスの RNG も保存する。次のデータ位置は `generation × problems_per_gen` で復元する。学習の再開と評価には schema 2 のチェックポイントを使い、再開時はデータ fingerprint と実行設定を照合する。 [学習と保存の実装](../src/dwc_v2_training.py)
+`best.pt` と `final.pt` は原子的に書き込む。schema 3 にはポリシーの全パラメータ、Adam の状態、generation、データとモデルの識別情報、実行設定、最良の選択スコア、探索・Python・Torch CPU の乱数状態を保存する。CUDA で実行した場合は使用デバイスの乱数状態も保存する。再開時は実行設定とデータの SHA-256 を照合し、次のデータ位置を `generation × problems_per_gen` から復元する。v2.0 の schema 2 は読み込み時に拒否する。 [学習と保存](../src/dwc_v2_training.py)
 
-## Stage A · seed 42 の Go/No-Go
+## Stage A の結果
 
-| 工程 | 固定条件 | decoder 呼び出し計画 |
-| --- | --- | ---: |
-| 学習 | 120 generations、毎回 5 問、24 ポリシー、$B_{train}=6$ | 8,400 |
-| Holdout | 60 問を 13 回、$B_{train}=6$ | 6,240 |
-| 比較手法の調整 | tuning split 40 問、2 試行、$B=10,20$。各手法 4 設定 | 6,480 |
-| Tier 1 | 固定 2,672 問、凍結・DWC-v1・DWC-v2 を対応付けて採点 | 10,688 |
-| Tier 2 | SWAG 20 と Tier 1 各タスクで凍結時に不正解の先頭 32 問、計 116 問。各 4 試行で $B=10,20$ | 9,320 |
+seed 42 の v2.0 では、60 問の holdout で凍結モデルが 55.0%、generation 120 の $B=0$ が 63.3% だった。選択スコアは generation 1、40、120 でそれぞれ 0.530、0.610、0.939 だった。公式データから固定した 2,672 問では、継続文形式の micro accuracy が凍結モデルの 38.66% に対し 38.55% だった。v2.1 では学習を 250 generations に増やし、文字選択式でも正答率を測る。 [Stage A の学習ログ](../results/dwc_v2_seed42/train.log) · [Stage A の評価](../results/dwc_v2_seed42/stage_a.json)
 
-Stage A 全体で 41,128 回のバッチ化された decoder 呼び出しを予定する。Tier 2 では公式タスクのプロンプト観測と凍結時の採点を Tier 1 と共有し、SWAG 20 の準備 40 回を別途数える。GPU 所要時間は Stage A の実測で確認する。Tier 2 の 32 問は予備実験用の固定抽出数で、既存評価の最大 200 問/タスクに揃えた確認は Stage B で行う。 [既存評価と採点](../results/dwc_unified_two_tier.json) · [評価器](../src/eval_dwc_v2.py)
+旧 DWC-v1 の HellaSwag 200 問での訂正率は $B=10,20$ の順に 13.0%、22.2% だった。Stage A の HellaSwag 32 問では v2.0 が 53.1%、76.6%、固定 SWAG 20 では 93.8%、98.8% だった。旧評価と Stage A では、項目の抽出、係数基底、探索方策、verifier の報酬が異なる。基底の寄与は同一条件の `gain-only` 対照で測る。 [旧評価](../results/dwc_unified_two_tier.json) · [Stage A の評価](../results/dwc_v2_seed42/stage_a.json)
 
-Tier 1 は公式データの revision と順序付き `(ID, prompt, gold, choices)` の SHA-256 を固定する。3 手法の正誤、誤答→正解・正解→誤答の件数、マージン、gold NLL、anchor KL を問題ごとに出力する。主指標は 2,672 問の micro accuracy とし、各タスク内で再標本化する paired bootstrap 95% CI を用いる。DWC-v1 は固有の基底と seed 42 の既存チェックポイントを使う。
+| Stage A の手法 | 公式データ 96 問の訂正率 $B=10/20$ | 平均 anchor KL $B=10/20$（nats） |
+| --- | ---: | ---: |
+| DWC-v2.0 | 42.7% / 64.1% | 0.29 / 0.61 |
+| DWC-v1（予測対比基底） | 46.9% / 60.4% | 0.74 / 1.77 |
+| Elitist (1+1)-ES（半径 0.50） | 52.9% / 69.5% | 1.08 / 1.76 |
+| Two-Point SPSA | 47.7% / 70.1% | 2.31 / 3.20 |
 
-Tier 2 は 4 手法に同じ Predictive Contrast Basis、係数制約、選択肢、凍結時の基準点、試行ごとの乱数表を適用する。評価器から渡す値は $m(c)-m(0)$ の 1 スカラーである。正解を参照する verifier のシミュレーションで、汎用的なラベルなし推論とは条件が異なる。DWC-v1 には同じプロンプトから取った旧センサーを入力し、旧ポリシーの係数を新基底へ適用する。単一スカラーを最小化形式へ符号反転し、旧ポリシーの KL 補助入力は 0 に固定する。$B=10$ と $B=20$ は最大 20 クエリの同じ軌跡から取り出すので、旧ポリシーの時間特徴も horizon 20 の設定を共有する。
+Stage A では DWC-v2.0 のオフライン学習に KL 罰則を用い、Tier 2 の全手法にはマージン改善だけを返した。この条件では比較法がより高い訂正率と KL を示した。OpenBookQA の $B=20$ では SPSA の KL は 6.11 nats だった。v2.1 は KL 罰則付きとマージンのみの verifier で探索設定をそれぞれ選び、各条件の訂正率と KL を報告する。 [Stage A の評価と調整結果](../results/dwc_v2_seed42/stage_a.json)
 
-1 クエリは 1 ポーズにおける全選択肢の採点である。プロンプト観測と凍結時の採点は共通の準備として別計上する。試行を束ねるため、クエリ数、採点したポーズ数、物理的な decoder 呼び出し数、入力行数を記録する。Elitist (1+1)-ES は $B$ 個の候補、Two-Point SPSA は $B/2$ 回の ± ペアを評価する。SPSA の返却点は凍結点または観測済みの ± 点の最良点である。調整は ES radius `{.10, .20, .35, .50}`、SPSA step `{.25, .50}` と perturbation `{.10, .20}` の直積。両予算にわたる平均訂正率を最大化し、同値は平均マージン改善で決める。
+## v2.1 の評価
 
-### 判定
+### Tier 1 · プロンプト形式ごとの正答率
 
-| 条件 | Go の下限 |
+ARC-Challenge test 1,172 問、OpenBookQA test 500 問、HellaSwag validation の固定先頭 1,000 問で、同じ 2,672 ID、選択肢順、正解番号を使う。データセット revision と順序付き `(ID, prompt, gold, choices)` の SHA-256 は形式ごとに検証し、JSON に記録する。 [固定データとチェックサム](../src/dwc_v2_data.py) · [HellaSwag データセットカード](https://huggingface.co/datasets/Rowan/hellaswag/blob/218ec52e09a7e7462a5400043bb9a69a41d06b76/README.md)
+
+| `--prompt-format` | 入力と採点 |
 | --- | --- |
-| Tier 1 の主効果 | DWC-v2 の micro accuracy が凍結モデルと DWC-v1 の双方を **1.0 ポイント以上**上回り、双方との paired 95% CI の下限が 0 より大きい。 |
-| Tier 1 のタスク別 | 凍結モデルに対する低下がいずれのタスクでも **1.0 ポイント以内**。 |
-| Tier 2 の主効果 | 公式タスク 96 問の平均訂正率で、DWC-v1・Elitist (1+1)-ES・SPSA の最高値に対して **$B=10$ で +5 ポイント、$B=20$ で +2 ポイント**以上。 |
-| SWAG 20 の確認 | 両予算で最高の比較手法との差が **−5 ポイント以上**。固定集合の結果を別掲する。 |
-| 実験の成立条件 | Tier 1 が 2,672 問、Tier 2 が 116 問で、全 arm の項目順・クエリ台帳・checkpoint と tuning の記録が揃う。 |
+| `mc_letter`（既定） | 問題または文脈に `A. ...` から順に選択肢を表示し、`Answer:` で終える。`' A'`、`' B'` など、各選択肢を表す 1 トークンを採点する。ARC-Challenge の例外は 3 択が 4 問、5 択が 3 問で、選択肢数を保つ。 |
+| `continuation` | DWC-v1 と Stage A の比較に用いたプロンプトと継続文をそのまま使い、継続部分の平均トークン NLL で採点する。 |
 
-全条件を満たしたときだけ Stage B に進む。性能条件を一つでも満たさない場合は No-Go とする。未完了や採点不一致は判定保留とし、欠けた結果を補ってから適用する。Tier 2 の pilot は効果量で判定し、各対照との paired CI も併記する。CI と seed 間変動による確認は Stage B で行う。
+文字選択式の `選択肢一覧 → Answer: → 文字トークン` という構成は MMLU の採点形式に沿う。継続文の条件では保存済みの DWC 評価を再現する。例えば HellaSwag の prompt はデータセットにある `ctx` を使い、上流の lm-evaluation-harness は活動名を加えて文脈を整形する。 [MMLU の実装](https://github.com/hendrycks/test/blob/master/evaluate.py) · [lm-evaluation-harness の HellaSwag 整形](https://github.com/EleutherAI/lm-evaluation-harness/blob/main/lm_eval/tasks/hellaswag/utils.py)
 
-### 実行入口
+凍結モデル、DWC-v1、DWC-v2.1 を全件で比較する。DWC-v1 は固有の基底と歴史的なチェックポイントを使う。主指標は micro accuracy とし、各タスク内で再標本化する paired bootstrap の 95% CI を報告する。各項目について正誤、誤答訂正、正答から誤答への変化、マージン、正解 NLL、anchor KL を記録する。
 
-`DWC_MINICPM_DIR` は指定 revision のローカルスナップショット、`DWC_BANK_DIR` は対比バンクの `banks` ディレクトリを指す。公式データは固定 revision のローカルキャッシュから読む。以下の GPU コマンドは 3090 が空いた実験時に直列で実行する。
+### Tier 2 · 同じ探索予算での誤答訂正
+
+プロンプト形式ごとに、凍結時に不正解の先頭 100 問を各タスクから抽出する。主集計は 300 問で、継続文形式に固定した SWAG 20 を別掲する。各条件の手法は同じ項目、凍結時の基準点、予測対比基底、係数制約、試行ごとの乱数表を共有する。正解番号を使う verifier が、各クエリで次の 1 スカラーを返す。
+
+$$
+f_\lambda(c)=m(c)-m(0)-\lambda\,\mathrm{KL}(p_0\Vert p_c).
+$$
+
+- **Trust-Region Guided Control** は `--kl-penalty 0.5` を使う。アンカー KL をソフト罰則として扱う。
+- **Unconstrained Margin Guided Control** は `--kl-penalty 0.0` を使う。KL を記録し、訂正率との関係を比較する。
+
+DWC-v2.1 と DWC-v1 の学習済みポリシーは両条件で固定する。DWC-v1 には同じプロンプトで取得した旧特徴を入力し、予測対比基底に係数を適用する。旧ポリシーが最小化する値として $-f_\lambda(c)$ を渡し、その KL 補助入力は 0 に固定する。試行ごとに、凍結点と観測済みの候補から同じ $f_\lambda$ で最良点を選ぶ。
+
+Elitist (1+1)-ES は半径 `{0.10, 0.20, 0.35, 0.50}`、Two-Point SPSA はステップ幅 `{0.25, 0.50}` と摂動幅 `{0.10, 0.20}` の直積から設定を選ぶ。調整用の 60 問と両予算で最良点の平均 $f_\lambda$ を最大にし、同値の場合は訂正率で決める。調整 JSON には $\lambda$、データ、予算、全設定のマージン改善と KL を記録する。比較には同じ $\lambda$ の JSON を渡す。調整済み ES に加え、半径を 0.20 に固定した `elitist_es_kl_matched` を毎回実行する。各手法の訂正率と実測 KL を同時に報告し、KL の近さは観測値で判断する。 [評価と探索設定の調整](../src/eval_dwc_v2.py)
+
+1 クエリは 1 係数ベクトルで全選択肢を採点する操作である。ES は $B$ 候補、SPSA は $B/2$ 組の正負の摂動を評価する。$B=10$ と $B=20$ は 20 クエリの同じ軌跡から取り出す。共通のプロンプト観測と凍結時の採点は別計上する。試行をバッチ化するため、採点した係数ベクトル数、decoder の実呼び出し数、入力行数を記録する。
+
+### 実行条件
+
+| 工程 | 既定条件 | decoder 呼び出し数 |
+| --- | --- | ---: |
+| 学習 | 250 generations、毎回 5 問、24 候補、$B_{\rm train}=6$ | 17,500 |
+| Holdout | 100 問を 26 回、$B_{\rm train}=6$ | 20,800 |
+| 探索設定の調整 | 60 問、2 手法に各 4 設定、$B=10,20$ | 9,720 / verifier |
+| Tier 1 | 2,672 問、凍結モデル・DWC-v1・DWC-v2.1 | 10,688 / 実行 |
+| Tier 2 | 320 問、5 比較条件、各 4 試行、$B=10,20$ | 32,040 / 実行 |
+
+同じ実行の Tier 1 と Tier 2 は公式データの準備を共有する。Tier 2 の呼び出し数には SWAG 20 の準備 40 回を含む。RTX 3090 の学習計画では 55–65 分を目安とする。これは Stage A の世代時間に基づく見積もりで、v2.1 の実測は今後の比較で記録する。
+
+`DWC_MINICPM_DIR` は指定 revision のモデル、`DWC_BANK_DIR` は対比バンクの `banks` を指す。公式データは固定 revision のローカルキャッシュから読む。以下は 1 枚の GPU で順に行う実験のコマンドである。
 
 ```bash
-python -m src.dwc_v2_controller --device cuda --seed 42 \
-  --model-dir "$DWC_MINICPM_DIR" --bank-dir "$DWC_BANK_DIR" \
-  --out-dir results/dwc_v2_seed42
+run=results/dwc_v21_seed42
+python3 -m src.dwc_v2_controller --device cuda --seed 42 \
+  --model-dir "$DWC_MINICPM_DIR" --bank-dir "$DWC_BANK_DIR" --out-dir "$run"
 
-python -m src.eval_dwc_v2 --device cuda --trials 2 \
-  --model-dir "$DWC_MINICPM_DIR" --bank-dir "$DWC_BANK_DIR" \
-  --tune-output results/dwc_v2_seed42/tuning.json
+for kl in 0.5 0.0; do
+  python3 -m src.eval_dwc_v2 --device cuda --trials 2 --kl-penalty "$kl" \
+    --model-dir "$DWC_MINICPM_DIR" --bank-dir "$DWC_BANK_DIR" \
+    --tune-output "$run/tuning_kl$kl.json"
 
-python -m src.eval_dwc_v2 --device cuda --model-dir "$DWC_MINICPM_DIR" \
-  --checkpoint dwc_v2=results/dwc_v2_seed42/best.pt \
-  --legacy-checkpoint dwc_v1=results/dwc_seed42/best.pt \
-  --tuning-json results/dwc_v2_seed42/tuning.json \
-  --out-json results/dwc_v2_seed42/stage_a.json
+  for prompt_format in mc_letter continuation; do
+    python3 -m src.eval_dwc_v2 --device cuda --model-dir "$DWC_MINICPM_DIR" \
+      --checkpoint "dwc_v2_1=$run/best.pt" \
+      --legacy-checkpoint dwc_v1=results/dwc_seed42/best.pt \
+      --prompt-format "$prompt_format" --kl-penalty "$kl" \
+      --tuning-json "$run/tuning_kl$kl.json" \
+      --out-json "$run/${prompt_format}_kl$kl.json"
+  done
+done
 ```
 
-引き続き同じ設定で学習する場合は、同じコマンドに `--resume .../final.pt --generations <保存済み generation より大きい値>` を渡す。
+同じ設定で学習を延長する場合は `--resume "$run/final.pt" --generations <保存した generation より大きい値>` を渡す。
 
-## Stage B · 再現性・因果対照・転移
+## Stage B · seed 間再現性・因果対照・転移
 
-- **3 seed。** Stage A の seed 42 を含め、seed 101 と 202 を追加する。チェックポイント選択、データ順、学習予算、調整済みの探索設定を固定する。Tier 1 は同じ 2,672 問、Tier 2 は各公式タスクで凍結時に不正解の先頭 200 問と固定 SWAG 20 を用いる。`--tier2-items 200` と複数の `--checkpoint` で同じ評価内に束ねる。seed 別の効果、3 seed の平均と標本標準偏差、項目対応の CI を示す。
-- **因果対照。** seed 42、同じ乱数・データ・学習・推論予算で下表の arm を再学習する。基底とセンサーの比較では B=0 を、探索の比較では B>0 をまず見る。効果量に加え、誤答→正解と正解→誤答、マージン、gold NLL、KL を確認する。
-- **Zero-shot transfer。** MiniCPM5-1B で選んだ seed 42 の `best.pt` と tuning JSON を固定し、`--model qwen25_1_5b`、`--model qwen25_3b` で実行する。各モデル自身の tokenizer とプロンプトから基底を構成する。Tier 1 は同じ 2,672 問、Tier 2 は各凍結モデルで不正解の先頭 32 問/タスクと SWAG 20 とする。凍結モデルおよび同基底の探索法との比較を各モデル内で報告する。
+- **Seed 間再現性。** v2.1 を seed 42、101、202 で学習する。データ、実行条件、探索設定は seed 間で固定する。Tier 1 は固定 2,672 問を使い、Tier 2 は各条件で同じ 300 問と SWAG 20 を使う。`--checkpoint` を複数指定して評価し、seed ごとの効果、3 seed の平均と標本標準偏差、項目対応の CI を示す。
+- **因果対照。** seed 42 と同じデータ・乱数・学習予算・評価予算で以下の構成を再学習する。基底、特徴、学習信号の比較ではまず $B=0$ の正答率を測る。探索の比較では $B=10,20$ の訂正率と KL を測る。
+- **Zero-shot transfer。** MiniCPM5-1B で得た `best.pt` と verifier ごとの調整 JSON を使い、`--model qwen25_1_5b` と `--model qwen25_3b` を実行する。各モデルの tokenizer とプロンプトで基底を構成する。Tier 2 は各モデルの凍結時誤答から抽出し、同じモデル内で各手法を比較する。
 
-| `--ablation` | 全構成から変える要素 | 主比較 |
-| --- | --- | --- |
-| `gain-only` | 3 本の出力方向に $\operatorname{unit}(Wv_k)$ を使う | Tier 1 accuracy / margin |
-| `no-predictive-sensors` | entropy、logit gap、$u_k$ と第 1 対比への cosine を 0 にする | Tier 1 accuracy / margin |
-| `gold-nll` | 報酬を gold NLL 改善 − KL 罰則に戻す | Tier 1 accuracy / gold NLL の乖離 |
-| `dense-no-credit` | 同じ MLP の初期ポーズから、ゲートとトレースを使わず全モジュールを探索する | Tier 2 $B=10,20$ の訂正率 / margin |
+| `--ablation` | 変える要素 |
+| --- | --- |
+| `gain-only` | 3 本の出力方向に $\operatorname{unit}(Wv_k)$ を使う。 |
+| `no-predictive-sensors` | entropy、logit gap、$u_k$ と第 1 対比への cosine を 0 にする。 |
+| `gold-nll` | 学習報酬を正解 NLL の改善から KL 罰則を引いた値にする。 |
+| `dense-no-credit` | ゲートと方向トレースを使わず、全モジュールを探索する。 |
 
-Stage B の各 arm は Stage A と同じコマンドの出力先を個別に設定し、対象の seed または `--ablation` を指定する。前 3 対照の評価は `--tier1-only`、探索対照は `--tier2-only` で対象の tier に絞れる。局所センサーと基底は相互に作用するため、各対照の差は他の構成を固定した介入の効果として扱う。
+対照実験は出力先を個別に指定する。`--tier1-only` と `--tier2-only` で対象の評価を選べる。
 
 ## CPU 検証の再現
 
 ```bash
-export CUDA_VISIBLE_DEVICES=""
-export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
-python -W error -m src.dwc_v2_controller --cpu-smoke-test \
+CUDA_VISIBLE_DEVICES="" python3 -W error -m src.dwc_v2_controller --cpu-smoke-test \
   --model-dir "$DWC_MINICPM_DIR" --bank-dir "$DWC_BANK_DIR"
 ```
 
-CPU テストは警告をエラー扱いにして完走した。MHA と指定 3 モデルと同じ GQA 投影幅を持つランダム初期化モデルで、軸の直交性、判定位置の射影と更新ノルムを確認した。MHA の第 1 generation では、Adam に渡す ES 推定勾配の L2 ノルムは 0.0153378 で、3 つの重み行列すべてで非ゼロだった。24 候補は探索 1 ステップあたり decoder 2 回で採点した。探索モジュール数は 168、196、252 に対してそれぞれ 42、49、63 だった。 [CPU テスト](../src/dwc_v2_smoke.py)
+CPU テストではリアルバンク各 272 件、計 2,720 件で ID と共通 prefix の重複がなく、23,651 種の保護対象を照合した。5 件をベンチマーク本文との完全一致で除外した。3 tokenizer で固定 2,672 問を両形式で読み込み、項目順と正解番号の一致および文字選択式の 1 トークン採点を確認した。
 
-正規化と attention の解析式を有限差分で確認し、候補差し替え時の基底の同一性、凍結状態のバイト一致、順伝播失敗時の hook 解除、ラベルなし生成も確認した。4 手法の $B=20$ は 3 試行で 60 ポーズを採点し、`pose_batch=2` で実 decoder 呼び出しは 40 回だった。2 generation から 3 への再開は連続実行と `theta`、Adam、RNG、保存状態が一致した。 [CPU テスト](../src/dwc_v2_smoke.py)
-
-選んだ 10 バンクの 2,660 行は ID と正規化プロンプトがすべて一意だった。600 回の学習抽出のうち各バンクは 60 回（10.0%）を占め、読み込んだ候補のうち 5 件をベンチマーク本文との完全一致で除外した。固定 2,672 問は 3 tokenizer で読み込めた。MiniCPM5-1B の旧採点境界との差分は 0 件だった。 [バンクローダーと固定評価セット](../src/dwc_v2_data.py) · [実装差分](PARENT_CHANGES.md)
+合成モデルでは両 verifier での調整と探索、5 比較条件の予算、schema 2 の読み込み拒否を確認した。generation 2 から 3 に再開した結果は連続実行と一致し、ポリシーパラメータ、Adam、乱数状態をバイト単位で照合した。MHA と 3 モデルの投影幅を持つ GQA で、基底の直交性、正解番号に対する基底の不変性、モデル重みの不変性を確認した。 [CPU テストの実装](../src/dwc_v2_smoke.py)

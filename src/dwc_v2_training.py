@@ -24,7 +24,7 @@ else:
                              tokenize_anchors)
 
 
-SCHEMA = 2
+SCHEMA = 3
 
 
 def atomic_write(path, writer):
@@ -43,7 +43,7 @@ def save_checkpoint(path, data):
 def read_checkpoint(path):
     data = torch.load(path, map_location="cpu", weights_only=True)
     if data.get("schema") != SCHEMA or data["theta"].shape != (DecentralizedController.NUM_PARAMS,):
-        raise ValueError(f"Expected DWC-v2 checkpoint schema {SCHEMA} with {DecentralizedController.NUM_PARAMS} parameters")
+        raise ValueError(f"Expected DWC-v2.1 checkpoint schema {SCHEMA} with {DecentralizedController.NUM_PARAMS} parameters")
     return data
 
 
@@ -105,7 +105,7 @@ def load_training_data(args):
 
 def capture_prompt(model, provider: BasisProvider, row):
     prompt = torch.tensor([row.prompt], dtype=torch.long, device=model.lm_head.weight.device)
-    return provider.capture(prompt)
+    return provider.capture(prompt, choice_tokens=row.choice_tokens)
 
 
 @torch.no_grad()
