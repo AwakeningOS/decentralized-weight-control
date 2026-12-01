@@ -236,15 +236,30 @@ def test_ablations_and_generation(model, provider, theta):
     corrected = dwc.Score(torch.tensor([[.9, 1.2]]), torch.tensor([.1]))
     assert dwc.objective(corrected, baseline, 0).item() > dwc.objective(corrected, baseline, 0, "gold-nll").item()
     ctrl = dwc.DecentralizedController(ablation="dense-no-credit")
-    noise = dwc.NoisePlan.draw(2, 1, full.features.shape[:2], torch.Generator().manual_seed(33))
+    noise = dwc.NoisePlan.draw(3, 1, full.features.shape[:2], torch.Generator().manual_seed(33))
     proposals = []
 
     def accept(pose):
-        proposals.append(pose)
+        proposals.append(pose.clone())
         return torch.ones(1) * len(proposals)
 
     ctrl.rollout(full.features, theta, noise, accept)
     assert ((proposals[1] != proposals[0]).any(2)).all()
+
+    # Single-component ablations: no-sparse-gating (dense + credit) vs no-credit-trace (sparse + zero credit)
+    dense_credit = dwc.DecentralizedController(ablation="no-sparse-gating")
+    sparse_nocredit = dwc.DecentralizedController(ablation="no-credit-trace")
+    full_ctrl = dwc.DecentralizedController(ablation="none")
+    dc_props, sn_props, full_props = [], [], []
+    dense_credit.rollout(full.features, theta, noise, lambda p: (dc_props.append(p.clone()), torch.ones(1) * len(dc_props))[1])
+    sparse_nocredit.rollout(full.features, theta, noise, lambda p: (sn_props.append(p.clone()), torch.ones(1) * len(sn_props))[1])
+    full_ctrl.rollout(full.features, theta, noise, lambda p: (full_props.append(p.clone()), torch.ones(1) * len(full_props))[1])
+    k = max(1, round(full_ctrl.active_fraction * len(full.axes)))
+    assert ((dc_props[1] != dc_props[0]).any(2)).all()  # dense updates all modules
+    assert not torch.equal(dc_props[2], proposals[2])   # credit trace changes step-2 trajectory vs dense-no-credit
+    assert ((sn_props[1] != sn_props[0]).any(2).sum(1) <= k).all()  # sparse updates at most k modules
+    assert torch.equal(sn_props[0], full_props[0])      # reflex step is identical before feedback
+    assert not torch.equal(sn_props[1], full_props[1])  # step-0 reflex trace diverges full from no-credit-trace at step 1
     with dwc.edit_basis(full) as editor:
         editor.coefficients = ctrl.reflex(full.features, theta)
         generated = model.generate(input_ids=prompt, attention_mask=torch.ones_like(prompt),
@@ -438,6 +453,17 @@ def test_resume(model, provider):
     assert first["schema"] == direct["schema"] == 3 and same_state(resumed, direct)
     for name in ("best.pt", "final.pt"):
         assert same_state(read_checkpoint(work / "split" / name), read_checkpoint(work / "direct" / name))
+    # Also verify bitwise --resume for a single-component ablation checkpoint
+    random.seed(838)
+    torch.default_generator.manual_seed(753)
+    abl_first = run(work / "abl_split", 2, "--ablation", "no-sparse-gating")
+    random.seed(999)
+    torch.default_generator.manual_seed(999)
+    abl_resumed = run(work / "abl_split", 3, "--ablation", "no-sparse-gating", "--resume", str(work / "abl_split/final.pt"))
+    random.seed(838)
+    torch.default_generator.manual_seed(753)
+    abl_direct = run(work / "abl_direct", 3, "--ablation", "no-sparse-gating")
+    assert abl_resumed["ablation"] == "no-sparse-gating" and same_state(abl_resumed, abl_direct)
     eval_args = evaluation_args(["--cpu-smoke-test", "--checkpoint", f"current={work / 'direct/final.pt'}"])
     policies, _, _ = checkpoints(eval_args, torch.device("cpu"))
     controller, params = policies["current"]
@@ -465,10 +491,11 @@ def test_evaluation(model, theta):
     assert (defaults.train_per_bank, defaults.holdout_per_bank, defaults.tune_per_bank) == (256, 10, 6)
     assert (defaults.prompt_format, defaults.kl_penalty, defaults.tier2_items) == ("mc_letter", .5, 100)
     controller = dwc.DecentralizedController()
+    no_sparse_ctrl = dwc.DecentralizedController(ablation="no-sparse-gating")
     rng = torch.Generator().manual_seed(6)
     old = torch.randn(v1.NUM_PARAMS, generator=rng) * .1
     legacy = {"v1": (old, "none")}
-    current = {"v2": (controller, theta)}
+    current = {"v2": (controller, theta), "no_sparse": (no_sparse_ctrl, theta)}
     tokenizer = Tokenizer()
     anchors = ((1, 5, 7), (1, 8, 9))
     for prompt_format in OFFICIAL_FORMATS:
@@ -494,12 +521,16 @@ def test_evaluation(model, theta):
             pooled = pooled_results({"arc_challenge": output}, current, legacy, args.budgets)
             assert output["tier1"]["items"] == pooled["tier1_micro"]["items"] == 3
             assert output["prompt_forwards"] == output["clean_forwards"] == 3 and output["b0_forwards"] == 6
+            assert "v2_vs_no_sparse" in output["tier1"]["paired_ci95"]
+            assert "v2_vs_no_sparse" in pooled["tier1_micro"]["paired_ci95"]
             for budget in args.budgets:
                 result = output["tier2"][budget]
                 assert result["items"] == pooled["tier2_official"][budget]["items"] == 2
-                assert set(result["per_item"]) == {"v2", "v1", *GUIDED_BASELINES}
+                assert set(result["per_item"]) == {"v2", "no_sparse", "v1", *GUIDED_BASELINES}
                 assert all([row["id"] for row in records] == ["b", "c"] for records in result["per_item"].values())
                 assert "v2_vs_elitist_es_kl_matched" in result["paired_ci95"]
+                assert "v2_vs_no_sparse" in result["paired_ci95"]
+                assert "v2_vs_no_sparse" in pooled["tier2_official"][budget]["paired_ci95"]
     print("PASS paired evaluator and baseline tuning for both formats and both KL coefficients, including fixed-radius ES")
 
 

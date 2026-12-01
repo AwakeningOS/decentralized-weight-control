@@ -207,13 +207,18 @@ class Evaluation:
             raise ValueError(f"{benchmark} supplied {guided_count} of {guided_items} requested Tier 2 items")
         result = {"elapsed_sec": round(time.monotonic() - started, 2), "boundary_changes": boundary_changes,
                   "prompt_forwards": prompt_forwards, "clean_forwards": clean_forwards, "b0_forwards": b0_forwards}
+        full_arms = tuple(k for k, (ctrl, _) in self.checkpoints.items() if ctrl.ablation == "none")
+        ablation_arms = tuple(k for k, (ctrl, _) in self.checkpoints.items() if ctrl.ablation != "none")
+        ablation_pairs = [(f, a) for f in full_arms for a in ablation_arms]
         if tier1:
             comparisons = [(name, "clean") for name in b0_names if name != "clean"]
             comparisons.extend((name, ref) for name in self.checkpoints for ref in self.legacy_checkpoints)
+            comparisons.extend(ablation_pairs)
             result["tier1"] = summarize(b0, comparisons)
         if guided_count:
             references = (*self.legacy_checkpoints, *GUIDED_BASELINES)
             pairs = [(name, ref) for name in self.checkpoints for ref in references]
+            pairs.extend(ablation_pairs)
             result["tier2"] = {b: summarize(items, pairs) for b, items in guided.items()}
             result["tier2_ledger_at_max_budget"] = ledger
         return result
@@ -366,9 +371,12 @@ def checkpoints(args, device):
 
 
 def pooled_results(results, current, legacy, budgets):
+    full_arms = tuple(k for k, (ctrl, _) in current.items() if ctrl.ablation == "none")
+    ablation_arms = tuple(k for k, (ctrl, _) in current.items() if ctrl.ablation != "none")
+    ablation_pairs = [(f, a) for f in full_arms for a in ablation_arms]
     datasets = [r["tier1"] for r in results.values() if "tier1" in r]
     references = ("clean", *legacy)
-    pairs = [(k, ref) for k in current for ref in references]
+    pairs = [(k, ref) for k in current for ref in references] + ablation_pairs
     result = {}
     if datasets:
         strata = [d["items"] for d in datasets]
@@ -379,7 +387,7 @@ def pooled_results(results, current, legacy, budgets):
     guided = [r["tier2"] for k, r in results.items() if "tier2" in r and k != "swag20"]
     if guided:
         references = (*legacy, *GUIDED_BASELINES)
-        pairs = [(k, ref) for k in current for ref in references]
+        pairs = [(k, ref) for k in current for ref in references] + ablation_pairs
         result["tier2_official"] = {}
         for b in budgets:
             strata = [d[b]["items"] for d in guided]

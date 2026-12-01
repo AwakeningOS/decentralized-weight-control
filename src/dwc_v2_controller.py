@@ -29,7 +29,15 @@ LIMIT = 2.5
 ACTIVE_FRACTION = .25
 POSE_BATCH = 12
 DEFAULT_KL_PENALTY = .5
-ABLATIONS = ("none", "gain-only", "no-predictive-sensors", "dense-no-credit", "gold-nll")
+ABLATIONS = (
+    "none",
+    "gain-only",
+    "no-predictive-sensors",
+    "no-sparse-gating",
+    "no-credit-trace",
+    "dense-no-credit",
+    "gold-nll",
+)
 ANCHORS = (
     "When water freezes in a shallow pond, the surface begins to",
     "After reading the letter twice, the young musician decided to",
@@ -503,6 +511,8 @@ class DecentralizedController:
         score = proposal.new_zeros(len(proposal))
         gain = score
         first = None
+        use_sparse = self.ablation not in ("no-sparse-gating", "dense-no-credit")
+        use_credit = self.ablation not in ("no-credit-trace", "dense-no-credit")
         for i, (eps, gumbel) in enumerate(zip(noise.perturbations, noise.gates)):
             if i:
                 dynamic = torch.stack((best / LIMIT, trace, (gain[:, None, None] / .2).tanh().expand_as(best),
@@ -510,16 +520,18 @@ class DecentralizedController:
                 _, drift, sigma, gate, credit = self._policy(features, dynamic, weights)
                 sigma = .08 + .72 * sigma.sigmoid()
                 delta = .15 * drift.tanh() + sigma * eps
-                if self.ablation != "dense-no-credit":
-                    priority = gate.mean(-1) + .75 * trace.abs().amax(-1) + .25 * gumbel
+                if use_credit:
+                    delta = delta + credit.sigmoid() * trace
+                if use_sparse:
+                    priority = gate.mean(-1) + (.75 * trace.abs().amax(-1) if use_credit else 0.) + .25 * gumbel
                     active = priority.topk(k, dim=1).indices
                     mask = torch.zeros_like(priority).scatter_(1, active, 1.)
-                    delta = mask[..., None] * (delta + credit.sigmoid() * trace)
+                    delta = mask[..., None] * delta
                 proposal = (best + delta).clamp(-LIMIT, LIMIT)
             observed = feedback(proposal)
             first = observed if first is None else first
             gain = observed - score
-            if self.ablation != "dense-no-credit":
+            if use_credit:
                 trace = .8 * trace + .2 * (proposal - best) * (gain[:, None, None] / .2).tanh()
             best = torch.where((gain > 0.)[:, None, None], proposal, best)
             score = torch.maximum(score, observed)
