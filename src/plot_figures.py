@@ -330,9 +330,106 @@ def plot_fig3_training_curves_3seed() -> None:
     plt.close(fig)
 
 
+def plot_fig4_single_component_ablations() -> None:
+    m504 = load_json(RESULTS / "dwc_v2_1_ablations_cont_kl05.json")["pooled"]["tier2_official"]["20"]
+    g840 = load_json(RESULTS / "stage_b_transfer/transfer_granite4_1_3b_ablations_t2_cont_kl05.json")["pooled"]["tier2_official"]["20"]
+
+    arms = [
+        ("dwc_v2_1", "Full\nDWC-v2.1"),
+        ("no_pred_sensors", "− Pred.\nSensors"),
+        ("no_sparse_gating", "− Sparse\nGating"),
+        ("no_credit_trace", "− Credit\nTrace"),
+        ("gain_only", "− Analytic\nPullback"),
+        ("elitist_es", "Elitist\n(1+1)-ES"),
+    ]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.4))
+    fig.subplots_adjust(left=0.06, right=0.98, top=0.71, bottom=0.16, wspace=0.36)
+
+    fig.text(
+        0.06, 0.935,
+        "Single-Component Causal Ablations at 504 DoF vs. 840 DoF (B = 20)",
+        size=14.5, weight="bold", color=DARK,
+    )
+    fig.text(
+        0.06, 0.875,
+        "Pooled official continuation (N = 300, λ_KL = 0.5)  ·  "
+        "Sparse gating becomes critical as control dimensionality scales from 504 DoF (MiniCPM5-1B) to 840 DoF (Granite-4.1-3B)",
+        size=9.3, color=SUB,
+    )
+
+    x = list(range(len(arms)))
+    w = 0.36
+    vals_504 = [m504["results"][k]["flip_rate"] * 100 for k, _ in arms]
+    vals_840 = [g840["results"][k]["flip_rate"] * 100 for k, _ in arms]
+
+    ax1.bar([i - w / 2 for i in x], vals_504, width=w, color=BLUE, alpha=0.78, edgecolor=BLUE, label="MiniCPM5-1B (24L, 504 DoF, source)")
+    ax1.bar([i + w / 2 for i in x], vals_840, width=w, color=TEAL, alpha=0.95, edgecolor=DARK, lw=0.6, label="Granite-4.1-3B (40L, 840 DoF, zero-shot)")
+
+    for i, (v5, v8) in enumerate(zip(vals_504, vals_840)):
+        ax1.text(i - w / 2, v5 + 1.2, f"{v5:.1f}", ha="center", va="bottom", size=7.8, color=BLUE)
+        ax1.text(i + w / 2, v8 + 1.2, f"{v8:.1f}", ha="center", va="bottom", size=7.9, weight="bold" if i == 0 else "normal", color=DARK)
+
+    ax1.set_xticks(x, [lbl for _, lbl in arms])
+    ax1.tick_params(axis="x", labelsize=8.6)
+    ax1.set_ylim(0, 84)
+    ax1.yaxis.set_major_formatter(PercentFormatter(100, decimals=0))
+    ax1.set_ylabel("Error-to-Correct Flip Rate at B = 20 (%)", size=10, color=DARK)
+    ax1.set_title("A. Flip Rate Across Variants (504 DoF vs. 840 DoF)", loc="left", size=10.5, weight="bold", color=DARK)
+    style_axes(ax1, "y")
+
+    # Panel B: Paired flip-rate drop (Full minus Ablated) with 95% bootstrap CIs
+    abl_keys = [
+        ("no_pred_sensors", "− Predictive\nSensors (4D)"),
+        ("no_sparse_gating", "− Sparse Gating\n(100% dense)"),
+        ("no_credit_trace", "− Directional\nCredit Trace"),
+        ("gain_only", "− Analytic Pullback\n(gain-only)"),
+    ]
+    yb = list(range(len(abl_keys)))
+    hb = 0.32
+    ax2.axvline(0, color=SPINE, lw=1.1, ls="--")
+
+    for idx_m, (dataset, label_m, col_m, shift) in enumerate([
+        (m504, "MiniCPM5-1B (504 DoF)", BLUE, -hb / 2),
+        (g840, "Granite-4.1-3B (840 DoF)", TEAL, +hb / 2),
+    ]):
+        pts, err_lo, err_hi = [], [], []
+        for k, _ in abl_keys:
+            pt, lo, hi = [v * 100 for v in dataset["paired_ci95"][f"dwc_v2_1_vs_{k}"]["flip_rate"]]
+            chg = -pt
+            chg_lo, chg_hi = -hi, -lo
+            pts.append(chg)
+            err_lo.append(chg - chg_lo)
+            err_hi.append(chg_hi - chg)
+        positions = [i + shift for i in yb]
+        ax2.barh(positions, pts, height=hb, color=col_m, alpha=0.92 if idx_m else 0.75, label=label_m)
+        ax2.errorbar(pts, positions, xerr=[err_lo, err_hi], fmt="none", ecolor=DARK, capsize=3.2, lw=1.1)
+        for p_y, val, e_l, e_h in zip(positions, pts, err_lo, err_hi):
+            if val <= 0:
+                ax2.text(val - e_l - 0.9, p_y, f"{val:+.1f} pp", va="center", ha="right", size=8.0,
+                         weight="bold" if abs(val) > 3 else "normal", color=DARK)
+            else:
+                ax2.text(val + e_h + 0.8, p_y, f"{val:+.1f} pp", va="center", ha="left", size=8.0, color=DARK)
+
+    ax2.set_yticks(yb, [lbl for _, lbl in abl_keys])
+    ax2.tick_params(axis="y", labelsize=8.8)
+    ax2.set_ylim(len(abl_keys) - 0.45, -0.55)
+    ax2.set_xlim(-45, 9.5)
+    ax2.set_xlabel("Paired Flip-Rate Change When Component Removed (pp, 95% CI)", size=9.8, color=DARK)
+    ax2.set_title("B. Causal Component Drop (Ablated − Full, B = 20)", loc="left", size=10.5, weight="bold", color=DARK)
+    style_axes(ax2, "x")
+
+    handles, labels = ax1.get_legend_handles_labels()
+    fig.legend(handles, labels, ncol=2, frameon=False, loc="upper center", bbox_to_anchor=(0.52, 0.835), fontsize=9.2)
+
+    fig.savefig(OUT / "fig4_single_component_ablations.png", dpi=240)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     plot_fig1_minicpm_pareto_3seed()
     plot_fig2_cross_arch_transfer_2026()
     plot_fig3_training_curves_3seed()
-    print(f"Generated 3 figures in {OUT}")
+    plot_fig4_single_component_ablations()
+    print(f"Generated 4 figures in {OUT}")

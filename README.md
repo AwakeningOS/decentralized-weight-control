@@ -52,7 +52,27 @@ The single 757-parameter `MiniCPM5-1B` policy (`seed42`, ~3 KB) transferred with
 
 ![Zero-Shot Cross-Architecture Transfer Across 2026 LLMs](docs/figures/fig2_cross_arch_transfer_2026.png)
 
-### 3. Training Dynamics Across 3 Seeds
+### 3. Single-Component Causal Ablations (504 DoF vs. 840 DoF)
+
+To isolate why DWC-v2.1 works and why its lead widens at higher dimensionality, we retrained four orthogonal single-component ablations from scratch (250 generations, `seed=42`, identical data order) and evaluated them on both **MiniCPM5-1B (504 DoF)** and zero-shot **Granite-4.1-3B (840 DoF)** ($N=300$ pooled official continuation, $B=20$, $\lambda_{\mathrm{KL}}=0.5$):
+
+| Variant | MiniCPM5-1B (504 DoF) Flip / Margin / KL | $\Delta$ vs. Full (504 DoF) | Granite-4.1-3B (840 DoF) Flip / Margin / KL | $\Delta$ vs. Full (840 DoF) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Full DWC-v2.1 (`seed42`)** | **69.58%** / **+2.677** / **0.537** | — | **72.92%** / **+3.291** / 0.652 | — |
+| `− Predictive Sensors` (4D) | 68.67% / +2.655 / 0.540 | -0.92 pp $[-3.00, +1.08]$ | **73.75%** / **+3.328** / 0.705 | +0.83 pp $[-1.17, +2.75]$ |
+| **`− Sparse Gating` (100% dense)** | 68.83% / +2.308 / **0.777** | -0.75 pp (KL **+45%**) | **66.75%** / +2.471 / **0.756** | **-6.17 pp** $[-9.42, -2.92]$ |
+| **`− Credit Trace`** | **62.67%** / +2.267 / 0.520 | **-6.92 pp** $[-8.92, -4.92]$ | **67.25%** / +2.835 / 0.506 | **-5.67 pp** $[-7.92, -3.67]$ |
+| **`− Analytic Pullback` (`gain-only`)** | **40.08%** / +0.984 / 0.124 | **-29.50 pp** $[-34.17, -25.08]$ | **41.25%** / +0.858 / 0.076 | **-31.67 pp** $[-36.09, -27.33]$ |
+| *Elitist $(1+1)$-ES (reference)* | *66.33% / +2.045 / 0.801* | *-3.25 pp* | *61.08% / +1.881 / 0.821* | *-11.83 pp* |
+
+- **Analytic pullback basis** provides the ~30–32 pp foundation across both scales.
+- **Directional credit trace** provides a consistent **+5.7 to +6.9 pp** multi-step gain required to surpass Elitist $(1+1)$-ES.
+- **Top-25% sparse gating** prevents +45% KL inflation at 504 DoF, and becomes **decisive for flip rate (+6.17 pp, 95% CI $[+2.92, +9.42]$; +9.5 pp on HellaSwag)** when scaling zero-shot to 40-layer Granite-4.1-3B (840 DoF).
+- **Predictive uncertainty sensors (4D)** stabilize $B=0$ anchor KL (`0.024` vs. `0.068` without them), while being statistically redundant once online verifier feedback ($B \ge 10$) is active.
+
+![Single-Component Causal Ablations](docs/figures/fig4_single_component_ablations.png)
+
+### 4. Training Dynamics Across 3 Seeds
 
 ![3-Seed Training Dynamics](docs/figures/fig3_training_curves_3seed.png)
 
@@ -64,6 +84,7 @@ We explicitly report where DWC-v2.1 does **not** help:
 1. **Zero-feedback ($B=0$) official accuracy is flat**: On full official splits (2,672 items: ARC-C 1,172 + OBQA 500 + HellaSwag 1,000), a single blind weight perturbation without verifier feedback does not create missing factual knowledge (`38.66% -> 38.25%` continuation; `40.79% -> 40.46%` `mc_letter` on MiniCPM5-1B). DWC is a **verifier-guided test-time control method**, not a zero-feedback accuracy booster.
 2. **Low-dimensional single-token `mc_letter` (`A/B/C/D`)**: When the entire choice space is 3-dimensional and `PredictiveContrastBasis` directly aligns with the top choice logits, stateless Elitist $(1+1)$-ES flips faster (`90.8% / 98.1%` vs. DWC-v2.1 `79.3% / 95.0%`), although DWC-v2.1 achieves ~2× larger margin gain (`+7.92 / +14.67`) at roughly 3–5× lower anchor KL (`0.08 / 0.25`).
 3. **Convolution-dominant hybrid shift (`LFM3-1.7B`)**: On LFM3-1.7B (13/24 layers are gated width-7 convolutions), DWC-v2.1 trained purely on a 24-layer Transformer still beats SPSA by `+10.7–11.3 pp` and maintains lower KL and higher margin than ES, but trails ES by `4.1 pp` in $B=20$ flip rate, reflecting sensor distribution shift on non-attention layers.
+4. **4D predictive sensors under guided search**: Removing the 4 predictive/uncertainty sensors increases $B=0$ KL drift nearly 3× (`0.024 -> 0.068`), but causes no significant flip-rate loss under $B \in \{10, 20\}$ verifier feedback, indicating that the remaining 12 geometric/depth sensors + dynamic feedback traces suffice for guided search.
 
 ---
 
@@ -78,43 +99,47 @@ We explicitly report where DWC-v2.1 does **not** help:
 │   └── figures/                    # Publication PNG figures generated from JSONs
 ├── src/
 │   ├── dwc_v2_controller.py        # PredictiveContrastBasis + Helmert rotation + 757-param controller
+│   ├── dwc_v2_training.py          # Antithetic OpenAI-ES trainer with atomic resumable checkpoints
 │   ├── dwc_v2_architectures.py     # UniversalContrastBasis adapters (Granite, Qwen3.5, LFM3)
 │   ├── dwc_v2_data.py              # Decontaminated 10-bank equal-weight data loader
-│   ├── train_dwc_v2.py             # Backprop-free OpenAI-ES trainer with atomic resumable checkpoints
 │   ├── eval_dwc_v2.py              # Two-tier matched-subspace evaluator (KL=0.5 & KL=0.0)
 │   ├── eval_dwc_v2_transfer.py     # Zero-shot cross-architecture transfer evaluator
-│   ├── dwc_v2_smoke_test.py        # CPU bitwise determinism & resume verification
+│   ├── dwc_v2_smoke.py             # CPU bitwise determinism & resume verification
 │   ├── dwc_v2_transfer_smoke.py    # Finite-difference & adapter verification across architectures
 │   └── plot_figures.py             # Script to regenerate all figures directly from results/
 └── results/
     ├── dwc_v2_1_seed{42,101,202}/  # Trained 757-param checkpoints & training logs
+    ├── dwc_v2_1_abl_*/             # 4 orthogonal single-component ablation checkpoints
     ├── dwc_v2_1_3seed_cont_kl05.json
-    └── stage_b_transfer/           # 2026 3-model zero-shot transfer JSON results
+    ├── dwc_v2_1_ablations_cont_kl05.json
+    └── stage_b_transfer/           # 2026 3-model zero-shot transfer & 840-DoF ablation JSONs
 ```
 
 ## Quick Reproduction
 
 ```bash
-# 1. Verify controller math, Helmert rotation, and bitwise resume on CPU
-python -W error src/dwc_v2_smoke_test.py
-python -W error src/dwc_v2_transfer_smoke.py
+# 1. Verify controller math, Helmert rotation, ablations, and bitwise --resume on CPU
+python -W error -m src.dwc_v2_controller --cpu-smoke-test --bank-dir /path/to/banks
+CUDA_VISIBLE_DEVICES="" python -W error -m src.dwc_v2_transfer_smoke --checkpoint results/dwc_v2_1_seed42/best.pt
 
 # 2. Evaluate the 3-seed MiniCPM5-1B checkpoints on official benchmarks
-python src/eval_dwc_v2.py \
-  --checkpoints seed42=results/dwc_v2_1_seed42/best.pt \
-                seed101=results/dwc_v2_1_seed101/best.pt \
-                seed202=results/dwc_v2_1_seed202/best.pt \
+python -m src.eval_dwc_v2 --device cuda \
+  --checkpoint seed42=results/dwc_v2_1_seed42/best.pt \
+  --checkpoint seed101=results/dwc_v2_1_seed101/best.pt \
+  --checkpoint seed202=results/dwc_v2_1_seed202/best.pt \
+  --legacy-checkpoint dwc_v1=results/dwc_seed42/best.pt \
   --prompt-format continuation --kl-penalty 0.5 \
-  --output results/dwc_v2_1_3seed_cont_kl05.json
+  --tuning-json results/dwc_v2_1_seed42/tuning_kl05.json \
+  --out-json results/dwc_v2_1_3seed_cont_kl05.json
 
 # 3. Run zero-shot transfer on Granite-4.1-3B (840 DoF) without retraining
-python src/eval_dwc_v2_transfer.py \
-  --model-id ibm-granite/granite-4.1-3b-base \
-  --checkpoint results/dwc_v2_1_seed42/best.pt \
+python -m src.eval_dwc_v2_transfer --model granite4_1_3b --device cuda --pose-batch 4 \
+  --checkpoint dwc_v2_1=results/dwc_v2_1_seed42/best.pt \
   --prompt-format continuation --kl-penalty 0.5 \
-  --output results/stage_b_transfer/transfer_granite4_1_3b_cont_kl05.json
+  --tuning-json results/dwc_v2_1_seed42/tuning_kl05.json \
+  --out-json results/stage_b_transfer/transfer_granite4_1_3b_cont_kl05.json
 
-# 4. Regenerate all figures directly from JSON logs
+# 4. Regenerate all 4 publication figures directly from JSON logs
 python src/plot_figures.py
 ```
 
