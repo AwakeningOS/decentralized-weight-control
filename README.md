@@ -143,6 +143,46 @@ python -m src.eval_dwc_v2_transfer --model granite4_1_3b --device cuda --pose-ba
 python src/plot_figures.py
 ```
 
+## Major Revision Reproduction
+
+Run the CPU checks and verify the released partition with its embedded evidence.
+
+```bash
+export CUDA_VISIBLE_DEVICES=""
+python -W error -m src.dwc_v2_revision_smoke
+python -W error -m src.export_bank_audit --verify data/decontaminated_10banks_split.jsonl.gz
+```
+
+Calibrate the revision baselines once on the 60 MiniCPM5-1B tuning items. Set
+`DWC_BANK_DIR` to the indexed training partition's `banks` directory.
+
+```bash
+policy=results/dwc_v2_1_seed42/best.pt
+python -W error -m src.eval_dwc_v2_revision --checkpoint "$policy" \
+  --bank-dir "$DWC_BANK_DIR" --tune-output revision_source_tuning.json
+python -W error -m src.eval_dwc_v2_revision --model granite4_1_3b --checkpoint "$policy" \
+  --source-tuning-json revision_source_tuning.json --target-tune-items 20 \
+  --layer-counts 5 10 20 30 40 --out-json revision_granite.json
+```
+
+The sweep shares the first 100 clean errors per benchmark across all layer subsets.
+The three target-tuned methods use the next 20 clean errors per benchmark. Omit
+`--target-tune-items` for source-only tuning. With target tuning alone, the
+unsuffixed ES, SPSA and sparse-credit methods use fixed settings. The report
+records both cohorts, the norm calibration split, query counts and the
+sequence-level KL measured after search. Norm matching divides the mean DWC
+step norm on tuning items and budget prefixes by the square root of the
+evaluation dimension. Telemetry records the bounded steps relative to the
+previous best evaluated pose.
+
+MBPP uses the pinned sanitized test split and one public test per item. The
+sandbox requires Linux on x86-64 or AArch64 with Landlock ABI 3 or newer and
+`libseccomp.so.2`. Add `--download-data` to fetch the pinned shard on a fresh cache.
+
+```bash
+python -W error -m src.eval_dwc_v2_mbpp --checkpoint "$policy" --out-json revision_mbpp.json
+```
+
 ## Papers
 
 - English draft: [docs/PAPER_EN.md](docs/PAPER_EN.md)

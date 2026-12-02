@@ -317,7 +317,8 @@ class BalancedBanks:
 
 
 def load_banks(bank_dir, model_dir, tokenizer, exclusions, *, train=TRAIN_PER_BANK, holdout=HOLDOUT_PER_BANK,
-               tune=TUNE_PER_BANK, max_length=MAX_LENGTH):
+               tune=TUNE_PER_BANK, max_length=MAX_LENGTH, on_selected=None):
+    """Select the partition and optionally expose each accepted example with its original line bytes."""
     if min(train, holdout, tune, max_length) < 1:
         raise ValueError("Bank sizes and sequence limits must be positive")
     manifest = json.loads((bank_dir.parent / "DATASET.json").read_bytes())
@@ -368,6 +369,8 @@ def load_banks(bank_dir, model_dir, tokenizer, exclusions, *, train=TRAIN_PER_BA
                 eligible.append(example)
                 audit.update(raw)
                 audit.update(repr(example.prompt).encode())
+                if on_selected is not None:
+                    on_selected(example, raw)
                 if len(eligible) == train + holdout + tune:
                     break
         if len(eligible) != train + holdout + tune:
