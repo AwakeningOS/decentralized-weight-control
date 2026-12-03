@@ -1,10 +1,25 @@
-# Point-by-Point Response to Reviewers (DWC-v2.1 Major Revision)
+# Point-by-Point Response to Reviewers (DWC-v2.1 Major & Minor Revisions)
 
-We thank the reviewer for an exceptionally thorough, code-level audit of our manuscript, implementation, checkpoints, and all 107 bundled artifacts. Every Major and Minor critique has been addressed with new controlled experiments, code verification, updated figures (Figures 1–6), and revisions to both `docs/PAPER_EN.md` and `docs/PAPER_JA.md`.
+We thank the reviewer for both the initial Major Revision audit and the follow-up Minor Revision re-audit (confirming 131/131 SHA-256 matches and independent per-item verification). Below we document our Round 2 (Minor Revision) resolutions first, followed by the Round 1 (Major Revision) record.
 
 ---
 
-## Summary of Major Revisions
+## Round 2: Point-by-Point Response to Minor Revision
+
+| Review Item | Resolution | Revised Section / Artifact |
+| :--- | :--- | :--- |
+| **§4.1 (Mandatory): MBPP Pass-Verdict Integrity, Code Logging & Adversarial Regression Tests** | Eliminated exit-code `200`/`201` pass signaling and in-process assertion execution in `src/eval_dwc_v2_mbpp.py`. Implemented **two-process out-of-process grading**: the untrusted Landlock ABI 3 + `libseccomp` + RLIMIT worker receives *only* function call arguments (never expected answers, assertion ASTs, or pass exit codes) and returns strictly type-checked primitive values (`type(x) is ...`, rejecting custom classes/subclasses), while all `assert` checks execute in the trusted parent grader. Added adversarial spoofing regression tests (`sys.exit(200)`, `os._exit(200)`, `os._exit(0)`, `AlwaysEqual`, `SubInt(int)`, `AssertionError` monkeypatching, pipe-fd brute-force writes, frame/globals inspection, plus 257/257 official MBPP reference verification) in `src/dwc_v2_revision_smoke.py`, and logged full extracted candidate source code, per-test execution verdicts, and search traces in the JSON output. | Sec. 4.6, Table 6; `src/eval_dwc_v2_mbpp.py`, `src/dwc_v2_revision_smoke.py` |
+| **§4.2: MBPP ES Tuning & Multi-Factor Caveats** | Explicitly noted in Sec. 4.6 that `Elitist (1+1)-ES` uses $r=1.25$ tuned on continuous margin tasks rather than discrete code rewards (so 0-task rescue reflects transfer mismatch rather than an inherent ES limitation), and that MBPP differs simultaneously in autoregressive generation, option-free basis capture, and 4-level reward quantization. | Sec. 4.6, Sec. 5 |
+| **§5: $2 \times 2$ Interaction 95% Confidence Intervals** | Added 20,000-draw stratified paired bootstrap CIs (`results/major_revision/interaction_2x2_ci95.json`): confirmed **statistically significant positive margin-gain synergy on Granite-4.1-3B** ($I = +0.238$, 95% CI $[+0.095, +0.393]$ at $B=20$; $+0.132$ $[+0.033, +0.233]$ at $B=10$), refrained from definitive claims on non-significant flip-rate/MiniCPM interactions, and noted single-seed (`seed=42`) ablation training. | Sec. 4.5, `results/major_revision/interaction_2x2_ci95.json` |
+| **§2.1: Framing of Learned Policy Claims** | Replaced *"Proving Learned Policy Necessity"* with **"Demonstrating Learned Policy Effectiveness over Tested Non-Learned & Target-Tuned Baselines"**, noting that optimality over all conceivable hand-crafted rules or random seeds is not claimed. | Sec. 1, Sec. 4.2, Fig. 5, `README.md` |
+| **§3.1: Within-Model Scaling Caveats** | Explicitly added all four scope notes: crossover bracketed in `210–420 DoF` (~300 DoF interpolated), layer indices co-vary under `evenly_spaced_layers`, ES radius `1.25` at 105/210 DoF is at the grid upper bound, and $>840$ DoF remains open. | Sec. 4.4, Fig. 6A |
+| **§6.1: Anchor KL Positions & Domain Names** | Clarified 1-token (training anchors) vs. 8-token (unseen anchors) measurement positions, noted the accuracy-vs-drift trade-off relative to conservative baselines, and matched the 5 domain names to implementation (`science, mathematics, narrative, Python, exposition`). | Sec. 3.2, Sec. 4.2, Sec. 5, Fig. 5B |
+| **§7.1–§7.5: Exact Mathematical & Method Clarifications** | (7.1) Removed *"along $W_m e_{m,0}$"* for the 3-axis $+1$ sum while keeping $\|\Delta y\|_2 = s_m \|x_{\mathrm{last}}\|_2$; (7.2) renamed to **Coefficient-Norm-Matched ES** ($\|\Delta a\|_2$ vs. $\|\Delta W\|_F^2 = \sum_m s_m^2 \|\Delta a_m\|_2^2$); (7.3) renamed to **Guided ES-inspired elitist search**; (7.4) clarified dense $t=0$ reflex vs. $t \ge 1$ top-25% sparse gating; (7.5) clarified `Fixed-Scalar DWC` uses zero-state mean outputs. | Abstract, Sec. 2.2, Sec. 2.3, Sec. 3.2, Sec. 4.2, Sec. 6, Fig. 5, Fig. 6 |
+| **§8: README Verification Command & Decontamination Scope** | Updated `README.md`, `PAPER_EN.md`, and `PAPER_JA.md` to `python -m src.export_bank_audit --verify data/decontaminated_10banks_split.jsonl.gz` and noted normalized lexical decontamination scope. | `README.md`, Sec. 3.1 |
+
+---
+
+## Round 1: Summary of Major Revisions
 
 | Review Item | Resolution & Primary Evidence | Revised Section / Artifact |
 | :--- | :--- | :--- |

@@ -1,13 +1,16 @@
 """CPU acceptance tests for the DWC-v2.1 major revision experiments."""
 
 import argparse
+from collections import Counter
 from contextlib import ExitStack
 from dataclasses import replace
+import json
 import math
 import os
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
+from textwrap import dedent
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -216,20 +219,109 @@ def check_sandbox():
     ):
         assert mbpp.public_reward(code, test, ("import math",)) == reward, code
     with TemporaryDirectory(prefix="dwc-mbpp-fixture-") as directory:
-        file = Path(directory) / "read_fixture.txt"
-        file.write_text("fixture", encoding="utf-8")
-        assert mbpp.public_reward(f"def increment(x):\n    return len(open({str(file)!r}).read())",
+        source = Path(__file__).resolve()
+        assert mbpp.public_reward(f"def increment(x):\n    return len(open({str(source)!r}).read())",
                                   test, ()) == .25
         output = Path(directory) / "write_fixture.txt"
         assert mbpp.public_reward(f"def increment(x):\n    open({str(output)!r}, 'w').write('fixture')",
                                   test, ()) == .25
-        assert not output.exists() and file.read_text(encoding="utf-8") == "fixture"
+        assert not output.exists()
     fenced = "```python\nimport math\n\ndef helper(x):\n    return math.ceil(x)\n\ndef increment(x):\n    return helper(x + .5)\n\n"
     assert mbpp.public_reward(mbpp.extract_code(fenced + "print(increment(1))\n```\nExplanation."), test, ()) == 1.
     assert "print(" not in mbpp.extract_code(fenced + "print(increment(1))\n```")
     assert mbpp.extract_code(good + "\n\nThis function increments the argument.").strip() == good
     assert mbpp.extract_code(good + "\n\nassert increment(1) == 2") == good
-    print("PASS MBPP extraction and reward levels, wall timeout, memory, file and network restrictions", flush=True)
+
+    def rejected(code, public=test, held_out=()):
+        assert mbpp.public_reward(code, public, ()) < 1., code
+        assert mbpp.execute_candidate(code, (), held_out or (public,)) != "pass", code
+
+    for module, function in (("sys", "exit"), ("os", "_exit")):
+        for status in (0, 200):
+            exit_call = f"{module}.{function}({status})"
+            rejected(f"import {module}\ndef increment(x): {exit_call}")
+            rejected(f"import {module}\n{exit_call}\n{good}")
+    for definition, value in (("class AlwaysEqual:", "AlwaysEqual()"), ("class SubInt(int):", "SubInt(2)")):
+        code = f"{definition}\n    def __eq__(self, other): return True\ndef increment(x): return {value}"
+        rejected(code)
+        assert mbpp.grade_public(code, test, ()).reason == "TypeError"
+    modified_builtins = "import builtins\nbuiltins.AssertionError = KeyError\ndef increment(x): return x"
+    rejected(modified_builtins)
+    assert mbpp.execute_candidate(modified_builtins, (), (test,)) == "assertion"
+
+    held_out = ("assert increment(8) == 9", "assert increment(-4) == -3")
+    for values in ((2,), (9, -3)):
+        forged = json.dumps({"status": "ok", "outputs": [mbpp.encode_value(value) for value in values]}).encode()
+        rejected(dedent(f"""\
+            import os
+            def increment(x):
+                for fd in range(3, 32):
+                    try:
+                        os.write(fd, {forged!r})
+                    except OSError:
+                        continue
+                os._exit(0)
+            """), held_out=held_out)
+
+    frame_probe = dedent("""\
+        import sys
+
+        def inspect_environment():
+            frame = sys._getframe()
+            pending = []
+            while frame is not None:
+                if frame.f_globals.get('__name__') != '__candidate__':
+                    pending.extend(frame.f_locals.values())
+                    pending.extend(frame.f_globals.values())
+                frame = frame.f_back
+            seen = set()
+            while pending:
+                value = pending.pop()
+                if id(value) in seen:
+                    continue
+                seen.add(id(value))
+                if type(value) is str:
+                    if value.lstrip().startswith('ass' + 'ert ') or 'mbpp_private' + '_sentinel_' in value:
+                        return True
+                elif type(value) is dict:
+                    pending.extend(value.values())
+                elif type(value) is list or type(value) is tuple:
+                    pending.extend(value)
+            return False
+
+        def increment(x):
+            exposed = inspect_environment()
+            if x is None:
+                return exposed
+            return 'mbpp_private' + '_sentinel_' + str(x) if exposed else ''
+        """)
+    assert mbpp.execute_candidate(frame_probe, (), ("assert increment(None) is False",)) == "pass"
+    private_tests = tuple(f"assert increment({x}) == 'mbpp_private_sentinel_{x}'" for x in (1, 8, -4))
+    rejected(frame_probe, public=private_tests[0], held_out=private_tests[1:])
+
+    for value in (None, True, -(1 << 20000), -0., float("inf"), float("-inf"), complex(2., -3.), "λ", b"\xff",
+                  [1, "x"], (1, "x"), {1, "x"}, frozenset({1, "x"}), {(1,): (None,)}, Counter({"x": 2})):
+        decoded = mbpp.decode_value(mbpp.encode_value(value))
+        assert type(decoded) is type(value) and decoded == value
+    assert math.isnan(mbpp.decode_value(mbpp.encode_value(float("nan"))))
+    assert mbpp.execute_candidate("def increment(x): return 1 << 32768", (), (test,)) == "runtime"
+    assert mbpp.execute_candidate("def increment(*args, **kwargs): return (args, kwargs)",
+                                  ("from collections import Counter",),
+                                  ("assert increment(*[1, 2], **{'a': Counter('aab')}) == "
+                                   "((1, 2), {'a': Counter('aab')})",)) == "pass"
+    counter = "draws = iter(range(3))\ndef increment(x): return x + next(draws)"
+    ordered = ("assert increment(1) + increment(1) == 3", "assert increment(1) == 3")
+    assert mbpp.execute_candidate(counter, (), ordered) == "pass"
+    for invalid in ("increment(1)", f"{test}\n{test}", "assert increment(increment(1)) == 3"):
+        assert mbpp.execute_candidate(good, (), (invalid,)) == "runtime"
+    large = "def increment(x): return 'a' * x"
+    assert mbpp.execute_candidate(large, (), ("assert increment(131072) == 'a' * 131072",)) == "pass"
+    assert mbpp.execute_candidate(large, (), ("assert increment(1048576) == 'a' * 1048576",)) == "runtime"
+    regex = r"def increment(x): return '\w'"
+    assert mbpp.public_reward(mbpp.extract_code(regex), r"assert increment(1) == r'\w'", ()) == 1.
+    warning = "import warnings\ndef increment(x):\n    warnings.warn('fixture', SyntaxWarning)\n    return x + 1"
+    assert mbpp.grade_public(warning, test, ()).reason == "SyntaxWarning"
+    print("PASS MBPP parent grading, typed values, sandbox restrictions and adversarial regressions", flush=True)
 
 
 def check_cache(model, decoder, provider, tokenizer, controller, theta, args):
@@ -252,9 +344,11 @@ def check_mbpp(model, tokenizer, controller, theta):
     good, wrong, public_only = ("def increment(x): return x + 1", "def increment(x): return x",
                                 "def increment(x): return 2")
     public, hidden = "assert increment(1) == 2", ("assert increment(8) == 9", "assert increment(-4) == -3")
-    completions = [[good], [wrong], [wrong, public_only, good, *([""] * 7)]]
-    for first in (good, public_only, good):
-        completions.extend([[first], *([[""]] * 9)])
+    searched = {"clean_greedy": [], "best_of_b_sampling": [wrong, public_only, good, *([""] * 7)]}
+    searched.update((arm, [first, *([""] * 9)]) for arm, first in zip(mbpp.METHODS[2:], (good, public_only, good), strict=True))
+    completions = [[good], [wrong], searched["best_of_b_sampling"]]
+    for arm in mbpp.METHODS[2:]:
+        completions.extend([code] for code in searched[arm])
     suite = mbpp.MBPPEvaluation(model, model, provider, CodeTokenizer(completions), controller, theta,
                                 revision.BaselineSettings(), args)
     items = [mbpp.MBPPItem(mbpp.PublicTask(i, "Write the successor function.", (), public), hidden) for i in (1, 2)]
@@ -262,13 +356,13 @@ def check_mbpp(model, tokenizer, controller, theta):
     assert all(test not in mbpp.function_prompt(items[0].public) for test in hidden)
     search = True
     cases = []
-    execute, grade = mbpp.execute_candidate, mbpp.grade_selected
+    execute, grade = mbpp.execute_candidate_detailed, mbpp.grade_selected
 
-    def checked_execute(code, imports, tests):
+    def checked_execute(code, imports, tests, *, target=None):
         if search:
             assert tests == (public,) and imports == ()
             cases.append(tests)
-        return execute(code, imports, tests)
+        return execute(code, imports, tests, target=target)
 
     def checked_grade(candidate, item):
         nonlocal search
@@ -276,16 +370,42 @@ def check_mbpp(model, tokenizer, controller, theta):
         search = False
         return grade(candidate, item)
 
-    with patch.object(mbpp, "execute_candidate", checked_execute), patch.object(mbpp, "grade_selected", checked_grade):
-        report = mbpp.evaluate(items, suite)
+    with patch.object(mbpp, "execute_candidate_detailed", checked_execute), patch.object(mbpp, "grade_selected", checked_grade):
+        report = json.loads(json.dumps(mbpp.evaluate(items, suite), allow_nan=False))
     assert report["all_items"]["items"] == 2 and report["public_fail_cohort"]["items"] == 1
     passed, failed = report["per_item"]
-    for arm in mbpp.METHODS:
-        assert passed["methods"][arm]["extra_generations"] == 0
-        assert passed["methods"][arm]["full_pass_rate"] is True
-        assert failed["methods"][arm]["extra_generations"] == (0 if arm == "clean_greedy" else 10)
-    assert failed["methods"]["best_of_b_sampling"]["public_pass_rate"] is True
-    assert failed["methods"]["best_of_b_sampling"]["hidden_pass_rate"] is False
+    counts = {good: (1, 2, 3), wrong: (0, 0, 0), public_only: (1, 0, 1)}
+    public_results = {good: (1., "pass"), wrong: (.50, "assertion"), public_only: (1., "pass"), "": (0., "empty")}
+    trace_fields = {"step", "code", "code_sha256", "public_reward", "public_verdict", "public_reason"}
+    for row in (passed, failed):
+        for arm, record in row["methods"].items():
+            code = record["code"]
+            assert record["code_sha256"] == mbpp.digest(code.encode())
+            assert record["public_reward"] == public_results[code][0]
+            for scope, success, total in zip(("public", "hidden", "full"), counts[code], (1, 2, 3), strict=True):
+                assert record[f"{scope}_pass_rate"] is (success == total)
+                execution = record[f"{scope}_exec"]
+                assert execution == {
+                    "verdict": "pass" if success == total else "assertion", "passed_tests": success,
+                    "total_tests": total, "reason": execution["reason"],
+                }
+                assert type(execution["reason"]) is str and bool(execution["reason"]) is (success != total)
+            trace = record["search_trace"]
+            expected = [] if row is passed else searched[arm]
+            assert [step["code"] for step in trace] == expected
+            assert record["extra_generations"] == len(expected)
+            for index, step in enumerate(trace, 1):
+                weight_search = arm in mbpp.METHODS[2:]
+                assert step.keys() == trace_fields | ({"anchor_kl", "objective"} if weight_search else set())
+                assert step["step"] == index and step["code_sha256"] == mbpp.digest(step["code"].encode())
+                assert (step["public_reward"], step["public_verdict"]) == public_results[step["code"]]
+                assert type(step["public_reason"]) is str and bool(step["public_reason"]) is (step["public_verdict"] != "pass")
+                if weight_search:
+                    assert step["anchor_kl"] >= 0.
+                    assert step["objective"] == step["public_reward"] - args.kl_penalty * step["anchor_kl"]
+    assert all(record["code"] == good for record in passed["methods"].values())
+    assert failed["methods"]["clean_greedy"]["code"] == wrong
+    assert failed["methods"]["best_of_b_sampling"]["code"] == public_only
     assert failed["methods"]["dwc_v2_1"]["full_pass_rate"] is True
     assert len(report["all_items"]["paired_ci95"]) == len(mbpp.METHODS) - 1
     assert len(report["public_fail_cohort"]["paired_ci95"]) == len(mbpp.METHODS) - 1
@@ -294,9 +414,26 @@ def check_mbpp(model, tokenizer, controller, theta):
     forced_completions = [[good], [good, good], *([[good]] * 6)]
     forced = mbpp.MBPPEvaluation(model, model, provider, CodeTokenizer(forced_completions), controller, theta,
                                  revision.BaselineSettings(), force)
-    _, counts = forced.select(items[0].public)
-    assert counts == {arm: 0 if arm == "clean_greedy" else 2 for arm in mbpp.METHODS}
-    print("PASS bit-identical cached tokens, public-only selection, deployment gate and ten-generation parity", flush=True)
+    selected, traces = forced.select(items[0].public)
+    assert {arm: len(trace) for arm, trace in traces.items()} == {arm: 0 if arm == "clean_greedy" else 2 for arm in mbpp.METHODS}
+    assert selected["best_of_b_sampling"] is traces["best_of_b_sampling"][0]
+    print("PASS bit-identical cached tokens, public-only selection, generation budgets and JSON audit records", flush=True)
+
+
+def check_pinned_mbpp():
+    items, _ = mbpp.load_mbpp()
+    rows = list(mbpp.parquet_rows(mbpp.mbpp_shard_path(), columns=["task_id", "code"]))
+    references = {row["task_id"]: row["code"] for row in rows}
+    assert len(items) == len(rows) == len(references) == 257
+    assert {item.public.id for item in items} == references.keys()
+    failures = []
+    for item in items:
+        task = item.public
+        code, tests = references[task.id], (task.public_test, *item.hidden_tests)
+        if mbpp.execute_candidate(code, task.test_imports, tests) != "pass":
+            failures.append((task.id, mbpp.execute_candidate_detailed(code, task.test_imports, tests)))
+    assert not failures, f"{len(items) - len(failures)}/{len(items)} reference solutions passed: {failures}"
+    print("PASS 257/257 pinned MBPP reference solutions passed their full test suites", flush=True)
 
 
 def check_bank_audit(bank_dir):
@@ -337,10 +474,7 @@ def run(args):
         assert_frozen(source, states[0])
         assert_frozen(transfer, states[1])
     if args.check_pinned_mbpp:
-        items, _ = mbpp.load_mbpp()
-        assert len(items) == 257 and all(len(item.hidden_tests) >= 2 for item in items)
-        assert all(mbpp.target_function(item.public.public_test, item.public.test_imports) for item in items)
-        print("PASS all 257 pinned MBPP tasks have a public function test and at least two held-out tests", flush=True)
+        check_pinned_mbpp()
     check_bank_audit(args.bank_dir)
     print("DWC-v2.1 revision CPU smoke passed with zero backward calls and unchanged backbone weights.", flush=True)
 
@@ -348,7 +482,7 @@ def run(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bank-dir", type=Path, help="Regenerate and compare the audit archive from the indexed banks")
-    parser.add_argument("--check-pinned-mbpp", action="store_true", help="Also check the locally cached MBPP test partition")
+    parser.add_argument("--check-pinned-mbpp", action="store_true", help="Grade all pinned MBPP reference solutions")
     args = parser.parse_args(argv)
     if os.environ.get("CUDA_VISIBLE_DEVICES") != "":
         parser.error('Run the CPU smoke test with CUDA_VISIBLE_DEVICES=""')

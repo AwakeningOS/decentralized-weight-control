@@ -445,21 +445,21 @@ def plot_fig5_major1_baselines_840dof() -> None:
         ("sparse_es", "Sparse ES (25% random)", "#4c78a8"),
         ("sparse_es_credit", "Sparse ES + Credit (src-tuned)", "#5f8db8"),
         ("target_tuned_spsa", "Target-Tuned Two-Point SPSA", "#7a9ec2"),
-        ("norm_matched_es", "Norm-Matched ES (L2=8.04)", SLATE),
+        ("norm_matched_es", "Coeff-Norm-Matched ES (‖Δa‖₂=8.04)", SLATE),
         ("target_tuned_es", "Target-Tuned Elitist (1+1)-ES", AMBER),
-        ("fixed_scalar_dwc", "Fixed-Scalar DWC (no dynamic NN)", "#b07d62"),
+        ("fixed_scalar_dwc", "Fixed-Scalar DWC (init-mean 5c)", "#b07d62"),
         ("untrained_dwc", "Untrained DWC (init θ₀)", "#c28f78"),
-        ("guided_es", "Guided ES (Maheswaranathan '19)", CORAL),
+        ("guided_es", "Guided ES-Inspired Elitist Search", CORAL),
         ("elitist_es", "Source-Tuned Elitist (1+1)-ES", "#9c3d30"),
     ]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 5.8))
-    fig.subplots_adjust(left=0.225, right=0.975, top=0.78, bottom=0.13, wspace=0.24)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.8, 5.8))
+    fig.subplots_adjust(left=0.235, right=0.975, top=0.78, bottom=0.13, wspace=0.24)
 
     fig.text(
         0.025, 0.935,
-        "Learned Policy Necessity: DWC-v2.1 vs. Non-Learned & Target-Tuned Baselines (Granite-4.1-3B, 840 DoF)",
-        size=13.5, weight="bold", color=DARK,
+        "Learned Policy Effectiveness: DWC-v2.1 vs. Non-Learned & Target-Tuned Baselines (Granite-4.1-3B, 840 DoF)",
+        size=13.2, weight="bold", color=DARK,
     )
     fig.text(
         0.025, 0.875,
@@ -495,12 +495,12 @@ def plot_fig5_major1_baselines_840dof() -> None:
     markers = {
         "dwc_v2_1": ("o", 125, TEAL, (12, -10), "DWC-v2.1\n(+3.29, uKL 1.03)", False),
         "target_tuned_sparse_es_credit": ("s", 80, BLUE, (12, 20), "T-Tuned SparseES+Cr", True),
-        "norm_matched_es": ("^", 75, SLATE, (-14, 34), "Norm-Matched ES", True),
+        "norm_matched_es": ("^", 75, SLATE, (-14, 34), "Coeff-Norm ES", True),
         "target_tuned_es": ("D", 75, AMBER, (-10, 26), "T-Tuned ES", True),
         "fixed_scalar_dwc": ("v", 75, "#b07d62", (20, -20), "Fixed-Scalar DWC", True),
         "untrained_dwc": ("P", 75, "#c28f78", (14, -18), "Untrained DWC", True),
-        "target_tuned_spsa": ("X", 80, "#7a9ec2", (10, 14), "T-Tuned SPSA", True),
-        "guided_es": ("h", 80, CORAL, (-18, -22), "Guided ES", True),
+        "target_tuned_spsa": ("X", 80, "#7a9ec2", (-24, -22), "T-Tuned SPSA", True),
+        "guided_es": ("h", 80, CORAL, (-18, -22), "Guided ES-Inspired", True),
         "elitist_es": ("*", 110, "#9c3d30", (-76, 12), "Source-Tuned ES", False),
     }
     for k, (mk, sz, col, offset, lbl, use_arrow) in markers.items():
@@ -517,7 +517,7 @@ def plot_fig5_major1_baselines_840dof() -> None:
                  fontsize=8.2, color=TEAL, style="italic", ha="left", va="top")
     ax2.set_xlim(0.15, 2.38)
     ax2.set_ylim(1.30, 3.60)
-    ax2.set_xlabel("Unseen 20-Anchor Sequence KL (nats, 5 held-out domains)", size=9.8, color=DARK)
+    ax2.set_xlabel("Unseen 20-Anchor 8-Token KL (nats, 5 held-out domains)", size=9.8, color=DARK)
     ax2.set_ylabel("Mean Decision Margin Gain (B = 20)", size=9.8, color=DARK)
     ax2.set_title("B. Margin Gain vs. Unseen Off-Prompt Drift (20 Anchors)", loc="left", size=10.5, weight="bold", color=DARK)
 
@@ -554,7 +554,7 @@ def plot_fig6_within_model_scaling_and_mbpp() -> None:
         ("dwc_v2_1", "DWC-v2.1 (757p, zero-shot)", TEAL, "o", 2.5, "-"),
         ("target_tuned_es", "DoF-Tuned Elitist (1+1)-ES", AMBER, "s", 2.0, "--"),
         ("sparse_es_credit", "Sparse ES + Credit Trace", BLUE, "^", 1.9, "-."),
-        ("guided_es", "Guided ES (2019)", CORAL, "D", 1.7, ":"),
+        ("guided_es", "Guided ES-Inspired Search", CORAL, "D", 1.7, ":"),
         ("fixed_scalar_dwc", "Fixed-Scalar DWC", SLATE, "v", 1.6, ":"),
     ]
     for arm, lbl, col, mk, lw, ls in series_cfg:
@@ -566,7 +566,7 @@ def plot_fig6_within_model_scaling_and_mbpp() -> None:
     ax1.annotate("63.2%", (840, 63.17), xytext=(8, -2), textcoords="offset points", size=8.0, color=BLUE)
     ax1.annotate("60.8%\n(−12.2 pp)", (840, 60.75), xytext=(8, -10), textcoords="offset points", size=7.8, color=AMBER)
     ax1.annotate("56.7%", (840, 56.67), xytext=(8, -2), textcoords="offset points", size=7.8, color=CORAL)
-    ax1.annotate("Crossover (~300 DoF)", xy=(315, 69.8), xytext=(410, 75.3),
+    ax1.annotate("Crossover (210–420 DoF)", xy=(315, 69.8), xytext=(420, 75.3),
                  arrowprops=dict(arrowstyle="->", color=SUB, lw=1.0), fontsize=8.2, color=SUB, ha="center")
 
     ax1.set_xticks(dofs, [f"{d}\n({l}L)" for d, l in zip(dofs, (5, 10, 20, 30, 40))])
