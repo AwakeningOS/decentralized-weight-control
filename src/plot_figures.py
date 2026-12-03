@@ -63,7 +63,7 @@ def plot_fig1_minicpm_pareto_3seed() -> None:
         ("elitist_es", "Elitist\n(1+1)-ES", AMBER),
         ("dwc_v1", "DWC-v1\n(legacy)", CORAL),
         ("two_point_spsa", "Two-Point\nSPSA", BLUE),
-        ("elitist_es_kl_matched", "ES\n(KL-matched)", SLATE),
+        ("elitist_es_kl_matched", "ES\n(r=0.20)", SLATE),
     ]
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.9))
@@ -71,13 +71,13 @@ def plot_fig1_minicpm_pareto_3seed() -> None:
 
     fig.text(
         0.065, 0.925,
-        "MiniCPM5-1B: 3-Seed Reproducibility & Trust-Region Pareto Frontier",
+        "MiniCPM5-1B: 3-Seed Reproducibility & KL-Regularized Pareto Frontier",
         size=14.5, weight="bold", color=DARK,
     )
     fig.text(
         0.065, 0.86,
         "Pooled official continuation benchmarks (N = 300: ARC-C 100 + OBQA 100 + HellaSwag 100)  ·  "
-        "Trust-region verifier (λ_KL = 0.5)  ·  504 DoF",
+        "Soft KL-regularized verifier (λ_KL = 0.5)  ·  504 DoF",
         size=9.5, color=SUB,
     )
 
@@ -159,7 +159,7 @@ def plot_fig1_minicpm_pareto_3seed() -> None:
             ("elitist_es", "Elitist (1+1)-ES", AMBER, "s", (-4, 10)),
             ("dwc_v1", "DWC-v1", CORAL, "^", (7, 4)),
             ("two_point_spsa", "Two-Point SPSA", BLUE, "D", (-38, -16)),
-            ("elitist_es_kl_matched", "ES (KL-matched)", SLATE, "v", (-32, 10)),
+            ("elitist_es_kl_matched", "ES (r=0.20)", SLATE, "v", (-32, 10)),
         ]
         for key, lbl, col, mk, offset in others:
             r = t2[b]["results"][key]
@@ -239,7 +239,7 @@ def plot_fig2_cross_arch_transfer_2026() -> None:
         ax.barh([i - 1.5 * h for i in y], dwc_vals, height=h, color=TEAL, label="DWC-v2.1 (757 params, zero-shot)")
         ax.barh([i - 0.5 * h for i in y], es_vals, height=h, color=AMBER, label="Elitist (1+1)-ES")
         ax.barh([i + 0.5 * h for i in y], spsa_vals, height=h, color=BLUE, label="Two-Point SPSA")
-        ax.barh([i + 1.5 * h for i in y], eskl_vals, height=h, color=SLATE, label="ES (KL-matched r=0.20)")
+        ax.barh([i + 1.5 * h for i in y], eskl_vals, height=h, color=SLATE, label="ES (fixed r=0.20)")
 
         for i in y:
             diff_es = dwc_vals[i] - es_vals[i]
@@ -333,69 +333,77 @@ def plot_fig3_training_curves_3seed() -> None:
 def plot_fig4_single_component_ablations() -> None:
     m504 = load_json(RESULTS / "dwc_v2_1_ablations_cont_kl05.json")["pooled"]["tier2_official"]["20"]
     g840 = load_json(RESULTS / "stage_b_transfer/transfer_granite4_1_3b_ablations_t2_cont_kl05.json")["pooled"]["tier2_official"]["20"]
+    m2x2 = load_json(RESULTS / "major_revision/minicpm_2x2_interaction_kl05.json")["pooled"]["tier2_official"]["20"]
+    g2x2 = load_json(RESULTS / "major_revision/granite_2x2_interaction_kl05.json")["pooled"]["tier2_official"]["20"]
+
+    # Merge dense_no_credit into the ablation dictionaries for unified plotting
+    m504_all = {**m504["results"], "dense_no_credit": m2x2["results"]["dense_no_credit"]}
+    g840_all = {**g840["results"], "dense_no_credit": g2x2["results"]["dense_no_credit"]}
+    m504_ci = {**m504["paired_ci95"], "dwc_v2_1_vs_dense_no_credit": m2x2["paired_ci95"]["dwc_v2_1_vs_dense_no_credit"]}
+    g840_ci = {**g840["paired_ci95"], "dwc_v2_1_vs_dense_no_credit": g2x2["paired_ci95"]["dwc_v2_1_vs_dense_no_credit"]}
 
     arms = [
         ("dwc_v2_1", "Full\nDWC-v2.1"),
         ("no_pred_sensors", "− Pred.\nSensors"),
         ("no_sparse_gating", "− Sparse\nGating"),
         ("no_credit_trace", "− Credit\nTrace"),
-        ("gain_only", "− Analytic\nPullback"),
-        ("elitist_es", "Elitist\n(1+1)-ES"),
+        ("dense_no_credit", "− Sparse &\nCredit"),
+        ("gain_only", "− Local\nPullback"),
     ]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.4))
-    fig.subplots_adjust(left=0.06, right=0.98, top=0.71, bottom=0.16, wspace=0.36)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.4, 5.5))
+    fig.subplots_adjust(left=0.06, right=0.98, top=0.71, bottom=0.16, wspace=0.38)
 
     fig.text(
         0.06, 0.935,
-        "Single-Component Causal Ablations at 504 DoF vs. 840 DoF (B = 20)",
-        size=14.5, weight="bold", color=DARK,
+        "Component Ablations & 2×2 Factorial Interaction at 504 DoF vs. 840 DoF (B = 20)",
+        size=14.3, weight="bold", color=DARK,
     )
     fig.text(
         0.06, 0.875,
         "Pooled official continuation (N = 300, λ_KL = 0.5)  ·  "
-        "Sparse gating becomes critical as control dimensionality scales from 504 DoF (MiniCPM5-1B) to 840 DoF (Granite-4.1-3B)",
+        "Removing both sparse gating and credit trace collapses Granite-4.1-3B by −14.9 pp (72.9% → 58.0%)",
         size=9.3, color=SUB,
     )
 
     x = list(range(len(arms)))
     w = 0.36
-    vals_504 = [m504["results"][k]["flip_rate"] * 100 for k, _ in arms]
-    vals_840 = [g840["results"][k]["flip_rate"] * 100 for k, _ in arms]
+    vals_504 = [m504_all[k]["flip_rate"] * 100 for k, _ in arms]
+    vals_840 = [g840_all[k]["flip_rate"] * 100 for k, _ in arms]
 
     ax1.bar([i - w / 2 for i in x], vals_504, width=w, color=BLUE, alpha=0.78, edgecolor=BLUE, label="MiniCPM5-1B (24L, 504 DoF, source)")
     ax1.bar([i + w / 2 for i in x], vals_840, width=w, color=TEAL, alpha=0.95, edgecolor=DARK, lw=0.6, label="Granite-4.1-3B (40L, 840 DoF, zero-shot)")
 
     for i, (v5, v8) in enumerate(zip(vals_504, vals_840)):
-        ax1.text(i - w / 2, v5 + 1.2, f"{v5:.1f}", ha="center", va="bottom", size=7.8, color=BLUE)
-        ax1.text(i + w / 2, v8 + 1.2, f"{v8:.1f}", ha="center", va="bottom", size=7.9, weight="bold" if i == 0 else "normal", color=DARK)
+        ax1.text(i - w / 2, v5 + 1.1, f"{v5:.1f}", ha="center", va="bottom", size=7.6, color=BLUE)
+        ax1.text(i + w / 2, v8 + 1.1, f"{v8:.1f}", ha="center", va="bottom", size=7.8, weight="bold" if i == 0 else "normal", color=DARK)
 
     ax1.set_xticks(x, [lbl for _, lbl in arms])
-    ax1.tick_params(axis="x", labelsize=8.6)
+    ax1.tick_params(axis="x", labelsize=8.4)
     ax1.set_ylim(0, 84)
     ax1.yaxis.set_major_formatter(PercentFormatter(100, decimals=0))
     ax1.set_ylabel("Error-to-Correct Flip Rate at B = 20 (%)", size=10, color=DARK)
     ax1.set_title("A. Flip Rate Across Variants (504 DoF vs. 840 DoF)", loc="left", size=10.5, weight="bold", color=DARK)
     style_axes(ax1, "y")
 
-    # Panel B: Paired flip-rate drop (Full minus Ablated) with 95% bootstrap CIs
     abl_keys = [
         ("no_pred_sensors", "− Predictive\nSensors (4D)"),
         ("no_sparse_gating", "− Sparse Gating\n(100% dense)"),
         ("no_credit_trace", "− Directional\nCredit Trace"),
-        ("gain_only", "− Analytic Pullback\n(gain-only)"),
+        ("dense_no_credit", "− Both Sparse\n& Credit (2×2)"),
+        ("gain_only", "− Local Pullback\n(gain-only)"),
     ]
     yb = list(range(len(abl_keys)))
-    hb = 0.32
+    hb = 0.34
     ax2.axvline(0, color=SPINE, lw=1.1, ls="--")
 
-    for idx_m, (dataset, label_m, col_m, shift) in enumerate([
-        (m504, "MiniCPM5-1B (504 DoF)", BLUE, -hb / 2),
-        (g840, "Granite-4.1-3B (840 DoF)", TEAL, +hb / 2),
+    for idx_m, (ci_map, label_m, col_m, shift) in enumerate([
+        (m504_ci, "MiniCPM5-1B (504 DoF)", BLUE, -hb / 2),
+        (g840_ci, "Granite-4.1-3B (840 DoF)", TEAL, +hb / 2),
     ]):
         pts, err_lo, err_hi = [], [], []
         for k, _ in abl_keys:
-            pt, lo, hi = [v * 100 for v in dataset["paired_ci95"][f"dwc_v2_1_vs_{k}"]["flip_rate"]]
+            pt, lo, hi = [v * 100 for v in ci_map[f"dwc_v2_1_vs_{k}"]["flip_rate"]]
             chg = -pt
             chg_lo, chg_hi = -hi, -lo
             pts.append(chg)
@@ -403,18 +411,18 @@ def plot_fig4_single_component_ablations() -> None:
             err_hi.append(chg_hi - chg)
         positions = [i + shift for i in yb]
         ax2.barh(positions, pts, height=hb, color=col_m, alpha=0.92 if idx_m else 0.75, label=label_m)
-        ax2.errorbar(pts, positions, xerr=[err_lo, err_hi], fmt="none", ecolor=DARK, capsize=3.2, lw=1.1)
+        ax2.errorbar(pts, positions, xerr=[err_lo, err_hi], fmt="none", ecolor=DARK, capsize=3.0, lw=1.1)
         for p_y, val, e_l, e_h in zip(positions, pts, err_lo, err_hi):
             if val <= 0:
-                ax2.text(val - e_l - 0.9, p_y, f"{val:+.1f} pp", va="center", ha="right", size=8.0,
+                ax2.text(val - e_l - 0.9, p_y, f"{val:+.1f} pp", va="center", ha="right", size=7.8,
                          weight="bold" if abs(val) > 3 else "normal", color=DARK)
             else:
-                ax2.text(val + e_h + 0.8, p_y, f"{val:+.1f} pp", va="center", ha="left", size=8.0, color=DARK)
+                ax2.text(val + e_h + 0.8, p_y, f"{val:+.1f} pp", va="center", ha="left", size=7.8, color=DARK)
 
     ax2.set_yticks(yb, [lbl for _, lbl in abl_keys])
-    ax2.tick_params(axis="y", labelsize=8.8)
+    ax2.tick_params(axis="y", labelsize=8.5)
     ax2.set_ylim(len(abl_keys) - 0.45, -0.55)
-    ax2.set_xlim(-45, 9.5)
+    ax2.set_xlim(-46, 9.5)
     ax2.set_xlabel("Paired Flip-Rate Change When Component Removed (pp, 95% CI)", size=9.8, color=DARK)
     ax2.set_title("B. Causal Component Drop (Ablated − Full, B = 20)", loc="left", size=10.5, weight="bold", color=DARK)
     style_axes(ax2, "x")
@@ -426,10 +434,190 @@ def plot_fig4_single_component_ablations() -> None:
     plt.close(fig)
 
 
+def plot_fig5_major1_baselines_840dof() -> None:
+    ga = load_json(RESULTS / "major_revision/granite4_1_3b_pack_a_kl05.json")["layer_subsets"]["40"]["pooled"]["20"]
+    res = ga["results"]
+    ci = ga["paired_ci95"]
+
+    order = [
+        ("dwc_v2_1", "DWC-v2.1 (757p, zero-shot)", TEAL),
+        ("target_tuned_sparse_es_credit", "Target-Tuned Sparse ES + Credit", BLUE),
+        ("sparse_es", "Sparse ES (25% random)", "#4c78a8"),
+        ("sparse_es_credit", "Sparse ES + Credit (src-tuned)", "#5f8db8"),
+        ("target_tuned_spsa", "Target-Tuned Two-Point SPSA", "#7a9ec2"),
+        ("norm_matched_es", "Norm-Matched ES (L2=8.04)", SLATE),
+        ("target_tuned_es", "Target-Tuned Elitist (1+1)-ES", AMBER),
+        ("fixed_scalar_dwc", "Fixed-Scalar DWC (no dynamic NN)", "#b07d62"),
+        ("untrained_dwc", "Untrained DWC (init θ₀)", "#c28f78"),
+        ("guided_es", "Guided ES (Maheswaranathan '19)", CORAL),
+        ("elitist_es", "Source-Tuned Elitist (1+1)-ES", "#9c3d30"),
+    ]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 5.8))
+    fig.subplots_adjust(left=0.225, right=0.975, top=0.78, bottom=0.13, wspace=0.24)
+
+    fig.text(
+        0.025, 0.935,
+        "Learned Policy Necessity: DWC-v2.1 vs. Non-Learned & Target-Tuned Baselines (Granite-4.1-3B, 840 DoF)",
+        size=13.5, weight="bold", color=DARK,
+    )
+    fig.text(
+        0.025, 0.875,
+        "Zero-shot transfer at B = 20 (pooled N = 300, λ_KL = 0.5)  ·  "
+        "Beats Target-Tuned Sparse ES + Credit by +8.83 pp [+5.25, +12.50] and Fixed-Scalar DWC by +12.25 pp",
+        size=9.3, color=SUB,
+    )
+
+    y = list(range(len(order)))
+    vals = [res[k]["flip_rate"] * 100 for k, _, _ in order]
+    cols = [c for _, _, c in order]
+
+    ax1.barh(y, vals, height=0.66, color=cols, edgecolor=DARK, linewidth=0.4)
+    for i, (k, _, _) in enumerate(order):
+        v = vals[i]
+        if k == "dwc_v2_1":
+            ax1.text(v + 0.9, i, f"{v:.2f}% (ref)", va="center", size=8.4, weight="bold", color=TEAL)
+        else:
+            diff = res["dwc_v2_1"]["flip_rate"] * 100 - v
+            ax1.text(v + 0.9, i, f"{v:.2f}% (−{diff:.2f} pp)", va="center", size=8.0, color=DARK)
+
+    ax1.set_yticks(y, [lbl for _, lbl, _ in order])
+    ax1.tick_params(axis="y", labelsize=8.5)
+    ax1.set_ylim(len(order) - 0.4, -0.6)
+    ax1.set_xlim(0, 96)
+    ax1.xaxis.set_major_formatter(PercentFormatter(100, decimals=0))
+    ax1.set_xlabel("Error-to-Correct Flip Rate at B = 20 (%)", size=9.8, color=DARK)
+    ax1.set_title("A. 11-Arm Comparison at 840 DoF (B = 20)", loc="left", size=10.5, weight="bold", color=DARK)
+    style_axes(ax1, "x")
+
+    # Panel B: Unseen 20-Anchor KL vs Mean Margin Gain
+    style_axes(ax2, "both")
+    markers = {
+        "dwc_v2_1": ("o", 125, TEAL, (12, -10), "DWC-v2.1\n(+3.29, uKL 1.03)", False),
+        "target_tuned_sparse_es_credit": ("s", 80, BLUE, (12, 20), "T-Tuned SparseES+Cr", True),
+        "norm_matched_es": ("^", 75, SLATE, (-14, 34), "Norm-Matched ES", True),
+        "target_tuned_es": ("D", 75, AMBER, (-10, 26), "T-Tuned ES", True),
+        "fixed_scalar_dwc": ("v", 75, "#b07d62", (20, -20), "Fixed-Scalar DWC", True),
+        "untrained_dwc": ("P", 75, "#c28f78", (14, -18), "Untrained DWC", True),
+        "target_tuned_spsa": ("X", 80, "#7a9ec2", (10, 14), "T-Tuned SPSA", True),
+        "guided_es": ("h", 80, CORAL, (-18, -22), "Guided ES", True),
+        "elitist_es": ("*", 110, "#9c3d30", (-76, 12), "Source-Tuned ES", False),
+    }
+    for k, (mk, sz, col, offset, lbl, use_arrow) in markers.items():
+        r = res[k]
+        ax2.scatter(r["unseen_anchor_kl"], r["margin_gain"], s=sz, marker=mk,
+                    facecolors=col, edgecolors=DARK if k == "dwc_v2_1" else col,
+                    linewidths=1.5 if k == "dwc_v2_1" else 0.9, zorder=6 if k == "dwc_v2_1" else 4)
+        ap = dict(arrowstyle="-", color=SPINE, lw=0.7) if use_arrow else None
+        ax2.annotate(lbl, (r["unseen_anchor_kl"], r["margin_gain"]), xytext=offset,
+                     textcoords="offset points", fontsize=7.6, arrowprops=ap,
+                     weight="bold" if k == "dwc_v2_1" else "normal", color=col if k == "dwc_v2_1" else DARK)
+
+    ax2.annotate("Better\n(higher margin,\nlower unseen KL)", xy=(0.20, 3.48), xytext=(0.20, 3.48),
+                 fontsize=8.2, color=TEAL, style="italic", ha="left", va="top")
+    ax2.set_xlim(0.15, 2.38)
+    ax2.set_ylim(1.30, 3.60)
+    ax2.set_xlabel("Unseen 20-Anchor Sequence KL (nats, 5 held-out domains)", size=9.8, color=DARK)
+    ax2.set_ylabel("Mean Decision Margin Gain (B = 20)", size=9.8, color=DARK)
+    ax2.set_title("B. Margin Gain vs. Unseen Off-Prompt Drift (20 Anchors)", loc="left", size=10.5, weight="bold", color=DARK)
+
+    fig.savefig(OUT / "fig5_major1_baselines_840dof.png", dpi=240)
+    plt.close(fig)
+
+
+def plot_fig6_within_model_scaling_and_mbpp() -> None:
+    gb = load_json(RESULTS / "major_revision/granite4_1_3b_pack_b_scaling_kl05.json")["layer_subsets"]
+    ga = load_json(RESULTS / "major_revision/granite4_1_3b_pack_a_kl05.json")["layer_subsets"]["40"]
+    all_layers = {"5": gb["5"], "10": gb["10"], "20": gb["20"], "30": gb["30"], "40": ga}
+    dofs = [all_layers[k]["dof"] for k in ("5", "10", "20", "30", "40")]
+
+    mbpp_g = load_json(RESULTS / "major_revision/mbpp_granite4_1_3b_b10.json")["all_items"]["results"]
+    mbpp_m = load_json(RESULTS / "major_revision/mbpp_minicpm5_1b_b10.json")["all_items"]["results"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 5.4))
+    fig.subplots_adjust(left=0.065, right=0.98, top=0.77, bottom=0.15, wspace=0.25)
+
+    fig.text(
+        0.065, 0.935,
+        "Controlled Within-Model Dimensionality Scaling & Label-Free MBPP Code Generation",
+        size=14.0, weight="bold", color=DARK,
+    )
+    fig.text(
+        0.065, 0.875,
+        "Left: Identical Granite-4.1-3B swept across 5–40 controlled layers (105–840 DoF, B = 20)  ·  "
+        "Right: MBPP Sanitized (N = 257, B = 10, public-1-test verifier → hidden tests)",
+        size=9.2, color=SUB,
+    )
+
+    # Panel A: Within-model scaling crossover
+    series_cfg = [
+        ("dwc_v2_1", "DWC-v2.1 (757p, zero-shot)", TEAL, "o", 2.5, "-"),
+        ("target_tuned_es", "DoF-Tuned Elitist (1+1)-ES", AMBER, "s", 2.0, "--"),
+        ("sparse_es_credit", "Sparse ES + Credit Trace", BLUE, "^", 1.9, "-."),
+        ("guided_es", "Guided ES (2019)", CORAL, "D", 1.7, ":"),
+        ("fixed_scalar_dwc", "Fixed-Scalar DWC", SLATE, "v", 1.6, ":"),
+    ]
+    for arm, lbl, col, mk, lw, ls in series_cfg:
+        ys = [all_layers[k]["pooled"]["20"]["results"][arm]["flip_rate"] * 100 for k in ("5", "10", "20", "30", "40")]
+        ax1.plot(dofs, ys, color=col, marker=mk, lw=lw, ls=ls, markersize=6.5, label=lbl, zorder=5 if arm == "dwc_v2_1" else 3)
+
+    # Annotate crossover endpoints cleanly on right margin
+    ax1.annotate("72.9%", (840, 72.92), xytext=(8, -2), textcoords="offset points", size=8.5, weight="bold", color=TEAL)
+    ax1.annotate("63.2%", (840, 63.17), xytext=(8, -2), textcoords="offset points", size=8.0, color=BLUE)
+    ax1.annotate("60.8%\n(−12.2 pp)", (840, 60.75), xytext=(8, -10), textcoords="offset points", size=7.8, color=AMBER)
+    ax1.annotate("56.7%", (840, 56.67), xytext=(8, -2), textcoords="offset points", size=7.8, color=CORAL)
+    ax1.annotate("Crossover (~300 DoF)", xy=(315, 69.8), xytext=(410, 75.3),
+                 arrowprops=dict(arrowstyle="->", color=SUB, lw=1.0), fontsize=8.2, color=SUB, ha="center")
+
+    ax1.set_xticks(dofs, [f"{d}\n({l}L)" for d, l in zip(dofs, (5, 10, 20, 30, 40))])
+    ax1.set_xlim(65, 975)
+    ax1.set_ylim(50, 78.5)
+    ax1.yaxis.set_major_formatter(PercentFormatter(100, decimals=0))
+    ax1.set_xlabel("Controlled Degrees of Freedom (Granite-4.1-3B Layer Subset)", size=9.8, color=DARK)
+    ax1.set_ylabel("Error-to-Correct Flip Rate at B = 20 (%)", size=9.8, color=DARK)
+    ax1.set_title("A. Within-Model Scaling Crossover (Zero Model Confounding)", loc="left", size=10.5, weight="bold", color=DARK)
+    style_axes(ax1, "both")
+    ax1.legend(frameon=True, facecolor="white", edgecolor=GRID, framealpha=0.94, loc="lower left", fontsize=7.8)
+
+    # Panel B: MBPP Sanitized Full Pass@1 on Granite-4.1-3B & MiniCPM5-1B
+    mbpp_arms = [
+        ("clean_greedy", "Clean\nGreedy"),
+        ("elitist_es", "Elitist\n(1+1)-ES"),
+        ("dwc_v2_1", "DWC-v2.1\n(greedy)"),
+        ("sparse_es_credit", "Sparse ES\n+ Credit"),
+        ("best_of_b_sampling", "Best-of-10\nSampling"),
+    ]
+    xb = list(range(len(mbpp_arms)))
+    w = 0.36
+    g_full = [mbpp_g[k]["full_pass_rate"] * 100 for k, _ in mbpp_arms]
+    m_full = [mbpp_m[k]["full_pass_rate"] * 100 for k, _ in mbpp_arms]
+
+    ax2.bar([i - w / 2 for i in xb], m_full, width=w, color=BLUE, alpha=0.80, edgecolor=BLUE, label="MiniCPM5-1B (504 DoF)")
+    ax2.bar([i + w / 2 for i in xb], g_full, width=w, color=TEAL, alpha=0.95, edgecolor=DARK, lw=0.5, label="Granite-4.1-3B (840 DoF, zero-shot)")
+
+    for i, (vm, vg) in enumerate(zip(m_full, g_full)):
+        ax2.text(i - w / 2, vm + 1.2, f"{vm:.1f}", ha="center", va="bottom", size=8.0, color=BLUE, weight="bold" if i == 2 else "normal")
+        ax2.text(i + w / 2, vg + 1.2, f"{vg:.1f}", ha="center", va="bottom", size=8.0, color=DARK, weight="bold" if i in (2, 4) else "normal")
+
+    ax2.set_xticks(xb, [lbl for _, lbl in mbpp_arms])
+    ax2.tick_params(axis="x", labelsize=8.5)
+    ax2.set_ylim(0, 96)
+    ax2.yaxis.set_major_formatter(PercentFormatter(100, decimals=0))
+    ax2.set_ylabel("Unseen Full Pass@1 (Public + Hidden Tests, %)", size=9.8, color=DARK)
+    ax2.set_title("B. Label-Free Verifier Code Generation (MBPP, N = 257, B = 10)", loc="left", size=10.5, weight="bold", color=DARK)
+    style_axes(ax2, "y")
+    ax2.legend(frameon=True, facecolor="white", edgecolor=GRID, framealpha=0.94, loc="upper left", fontsize=8.3)
+
+    fig.savefig(OUT / "fig6_within_model_scaling_and_mbpp.png", dpi=240)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     plot_fig1_minicpm_pareto_3seed()
     plot_fig2_cross_arch_transfer_2026()
     plot_fig3_training_curves_3seed()
     plot_fig4_single_component_ablations()
-    print(f"Generated 4 figures in {OUT}")
+    plot_fig5_major1_baselines_840dof()
+    plot_fig6_within_model_scaling_and_mbpp()
+    print(f"Generated 6 figures in {OUT}")
