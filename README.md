@@ -21,7 +21,7 @@ Trained solely on **MiniCPM5-1B** (504 DoF), the exact same 757-parameter policy
 | Target-Tuned Sparse ES + Credit Trace | 64.08% | +1.879 | 0.601 / 0.749 | **+8.83 pp** $[+5.25, +12.50]$ |
 | Sparse ES (25% random) | 64.00% | +1.803 | 0.558 / 0.663 | **+8.92 pp** $[+5.42, +12.50]$ |
 | Target-Tuned Two-Point SPSA | 63.17% | +1.915 | 0.925 / 1.286 | **+9.75 pp** $[+6.17, +13.42]$ |
-| Coefficient-Norm-Matched ES ($\|\Delta a\|_2=8.04$) | 61.92% | +1.755 | 0.473 / 0.528 | **+11.00 pp** $[+7.50, +14.75]$ |
+| Coefficient-Norm-Matched ES ($\lVert\Delta a\rVert_2=8.04$) | 61.92% | +1.755 | 0.473 / 0.528 | **+11.00 pp** $[+7.50, +14.75]$ |
 | Target-Tuned Elitist $(1+1)$-ES | 60.75% | +1.649 | 0.347 / 0.343 | **+12.17 pp** $[+8.83, +15.58]$ |
 | Fixed-Scalar DWC *(zero-state mean 5 scalars)* | 60.67% | +1.712 | 0.451 / 0.505 | **+12.25 pp** $[+8.92, +15.67]$ |
 | Untrained DWC ($\theta_0$) | 60.17% | +1.614 | 0.351 / 0.369 | **+12.75 pp** $[+9.08, +16.25]$ |
@@ -29,9 +29,9 @@ Trained solely on **MiniCPM5-1B** (504 DoF), the exact same 757-parameter policy
 
 ![Learned Policy Effectiveness at 840 DoF](docs/figures/fig5_major1_baselines_840dof.png)
 
-### 2. Controlled Within-Model Dimensionality Scaling (105–840 DoF) & Label-Free MBPP Code Generation
+### 2. Controlled Within-Model Dimensionality Scaling (105–840 DoF) & Execution-Based MBPP Code Generation
 - **Within-Model Crossover (`Granite-4.1-3B`, 5–40 evenly spaced layers):** Holding the model and error cohort fixed, `DoF-Tuned ES` peaks at 210 DoF (`72.33%`) and degrades to `60.75%` at 840 DoF, whereas zero-shot `DWC-v2.1` rises monotonically from `66.67%` to **`72.92%`** (`+12.17 pp`), crossing over within the `210–420 DoF` interval.
-- **Label-Free Code Generation (`MBPP Sanitized`, $N=257$, $B=10$, out-of-process public-1-test verifier $\to$ unseen hidden tests):** `DWC-v2.1` improves unseen Full Pass@1 by **+8.95 pp** on Granite-4.1-3B (`66.54% → 75.49%`) and **+11.28 pp** on MiniCPM5-1B (`43.97% → 55.25%`), while frozen-weight `Best-of-10 Sampling` (`82.49%` / `61.09%`) remains stronger under coarse discrete execution rewards.
+- **Execution-Based Verification Without Reference Solutions (`MBPP Sanitized`, $N=257$, $B=10$, out-of-process public-1-test verifier $\to$ unseen hidden tests):** `DWC-v2.1` improves unseen Full Pass@1 by **+8.95 pp** on Granite-4.1-3B (`66.54% → 75.49%`) and **+11.28 pp** on MiniCPM5-1B (`43.97% → 55.25%`), while frozen-weight `Best-of-10 Sampling` (`82.49%` / `61.09%`) remains stronger under coarse discrete execution rewards.
 
 ![Within-Model Scaling and MBPP Code Generation](docs/figures/fig6_within_model_scaling_and_mbpp.png)
 

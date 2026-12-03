@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
 # Re-run MBPP Sanitized (N=257, B=10) on Granite-4.1-3B and MiniCPM5-1B
-# under the two-process out-of-process unforgeable grader, saving full candidate
-# code and per-test execution verdicts.
+# under the two-process out-of-process grader, saving full candidate code
+# and test-suite execution summaries.
+#
+# Environment overrides:
+#   PYTHON_BIN         Path to Python interpreter (default: python3)
+#   MINICPM_MODEL_DIR  Optional local snapshot directory for MiniCPM5-1B
+#   DWC_CHECKPOINT     Controller checkpoint path (default: results/dwc_v2_1_seed42/best.pt)
+#   SOURCE_TUNING_JSON Source tuning JSON path (default: results/major_revision/source_tuning_kl05.json)
+#   OUT_DIR            Output directory (default: results/minor_revision_mbpp)
 set -euo pipefail
 
-export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 export PYTHONDONTWRITEBYTECODE=1
 export TOKENIZERS_PARALLELISM=false
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-PY="/home/youthk/.local/share/venvs/llm-cu130-py312/bin/python"
-MINICPM="/mnt/experiments/MINICPM5_1B_NATURAL_V22_20261125/model/777abd79fbb0d0d60c7c7b6d69d3f2c904b2f987"
-CKPT="results/dwc_v2_1_seed42/best.pt"
-SRC_TUNE="results/major_revision/source_tuning_kl05.json"
-OUT_DIR="results/minor_revision_mbpp"
+PY="${PYTHON_BIN:-python3}"
+CKPT="${DWC_CHECKPOINT:-results/dwc_v2_1_seed42/best.pt}"
+SRC_TUNE="${SOURCE_TUNING_JSON:-results/major_revision/source_tuning_kl05.json}"
+OUT_DIR="${OUT_DIR:-results/minor_revision_mbpp}"
 mkdir -p "$OUT_DIR"
 
 if [ ! -f "$OUT_DIR/mbpp_granite4_1_3b_b10_verified.json" ]; then
@@ -29,8 +35,12 @@ fi
 
 if [ ! -f "$OUT_DIR/mbpp_minicpm5_1b_b10_verified.json" ]; then
   echo "[$(date -Iseconds)] [2/2] START MiniCPM5-1B MBPP Sanitized (out-of-process verified, N=257, B=10)"
+  MODEL_DIR_ARGS=()
+  if [ -n "${MINICPM_MODEL_DIR:-}" ]; then
+    MODEL_DIR_ARGS=(--model-dir "$MINICPM_MODEL_DIR")
+  fi
   "$PY" -u -m src.eval_dwc_v2_mbpp \
-    --model minicpm5_1b --model-dir "$MINICPM" --device cuda --checkpoint "$CKPT" \
+    --model minicpm5_1b "${MODEL_DIR_ARGS[@]}" --device cuda --checkpoint "$CKPT" \
     --source-tuning-json "$SRC_TUNE" --budget 10 --max-new-tokens 160 \
     --out-json "$OUT_DIR/mbpp_minicpm5_1b_b10_verified.json" | tee "$OUT_DIR/02_mbpp_minicpm_verified.log"
   echo "[$(date -Iseconds)] [2/2] DONE MiniCPM5-1B MBPP Sanitized"

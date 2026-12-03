@@ -539,8 +539,8 @@ def plot_fig6_within_model_scaling_and_mbpp() -> None:
 
     fig.text(
         0.065, 0.935,
-        "Controlled Within-Model Dimensionality Scaling & Label-Free MBPP Code Generation",
-        size=14.0, weight="bold", color=DARK,
+        "Controlled Within-Model Dimensionality Scaling & Execution-Based MBPP Code Generation",
+        size=13.8, weight="bold", color=DARK,
     )
     fig.text(
         0.065, 0.875,
@@ -604,7 +604,7 @@ def plot_fig6_within_model_scaling_and_mbpp() -> None:
     ax2.set_ylim(0, 96)
     ax2.yaxis.set_major_formatter(PercentFormatter(100, decimals=0))
     ax2.set_ylabel("Unseen Full Pass@1 (Public + Hidden Tests, %)", size=9.8, color=DARK)
-    ax2.set_title("B. Label-Free Verifier Code Generation (MBPP, N = 257, B = 10)", loc="left", size=10.5, weight="bold", color=DARK)
+    ax2.set_title("B. Execution-Based Code Generation (MBPP, N = 257, B = 10)", loc="left", size=10.5, weight="bold", color=DARK)
     style_axes(ax2, "y")
     ax2.legend(frameon=True, facecolor="white", edgecolor=GRID, framealpha=0.94, loc="upper left", fontsize=8.3)
 

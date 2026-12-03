@@ -2,6 +2,8 @@
 
 We thank the reviewer for both the initial Major Revision audit and the follow-up Minor Revision re-audit (confirming 131/131 SHA-256 matches and independent per-item verification). Below we document our Round 2 (Minor Revision) resolutions first, followed by the Round 1 (Major Revision) record.
 
+- **Final Editorial Polish (Post-Accept §8):** Updated MBPP terminology to *"Execution-Based Verification without Reference Solutions"* (replacing *"label-free"*), qualified out-of-process grading claims (*"hardened against exit-code and in-process assertion spoofing"* rather than *"unforgeable"*), framed ES's 0-task rescue as a plausible transfer-mismatch hypothesis, clarified *"test-suite execution summaries"* (verdict, passed/total count, failure reason), parameterized `scripts/run_mbpp_minor_revision.sh` with environment-variable overrides, and added the MIT `LICENSE` file.
+
 ---
 
 ## Round 2: Point-by-Point Response to Minor Revision
