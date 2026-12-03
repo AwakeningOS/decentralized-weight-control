@@ -31,7 +31,7 @@ Trained solely on **MiniCPM5-1B** (504 DoF), the exact same 757-parameter policy
 
 ### 2. Controlled Within-Model Dimensionality Scaling (105–840 DoF) & Label-Free MBPP Code Generation
 - **Within-Model Crossover (`Granite-4.1-3B`, 5–40 evenly spaced layers):** Holding the model and error cohort fixed, `DoF-Tuned ES` peaks at 210 DoF (`72.33%`) and degrades to `60.75%` at 840 DoF, whereas zero-shot `DWC-v2.1` rises monotonically from `66.67%` to **`72.92%`** (`+12.17 pp`), crossing over within the `210–420 DoF` interval.
-- **Label-Free Code Generation (`MBPP Sanitized`, $N=257$, $B=10$, out-of-process public-1-test verifier $\to$ unseen hidden tests):** `DWC-v2.1` improves unseen Full Pass@1 by **+8.56 pp** on Granite-4.1-3B (`66.54% → 75.10%`) and **+11.28 pp** on MiniCPM5-1B (`43.97% → 55.25%`), while frozen-weight `Best-of-10 Sampling` (`82.49%` / `61.09%`) remains stronger under coarse discrete execution rewards.
+- **Label-Free Code Generation (`MBPP Sanitized`, $N=257$, $B=10$, out-of-process public-1-test verifier $\to$ unseen hidden tests):** `DWC-v2.1` improves unseen Full Pass@1 by **+8.95 pp** on Granite-4.1-3B (`66.54% → 75.49%`) and **+11.28 pp** on MiniCPM5-1B (`43.97% → 55.25%`), while frozen-weight `Best-of-10 Sampling` (`82.49%` / `61.09%`) remains stronger under coarse discrete execution rewards.
 
 ![Within-Model Scaling and MBPP Code Generation](docs/figures/fig6_within_model_scaling_and_mbpp.png)
 

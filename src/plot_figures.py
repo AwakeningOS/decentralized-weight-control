@@ -531,8 +531,8 @@ def plot_fig6_within_model_scaling_and_mbpp() -> None:
     all_layers = {"5": gb["5"], "10": gb["10"], "20": gb["20"], "30": gb["30"], "40": ga}
     dofs = [all_layers[k]["dof"] for k in ("5", "10", "20", "30", "40")]
 
-    mbpp_g = load_json(RESULTS / "major_revision/mbpp_granite4_1_3b_b10.json")["all_items"]["results"]
-    mbpp_m = load_json(RESULTS / "major_revision/mbpp_minicpm5_1b_b10.json")["all_items"]["results"]
+    mbpp_g = load_json(RESULTS / "minor_revision_mbpp/mbpp_granite4_1_3b_b10_verified.json")["all_items"]["results"]
+    mbpp_m = load_json(RESULTS / "minor_revision_mbpp/mbpp_minicpm5_1b_b10_verified.json")["all_items"]["results"]
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 5.4))
     fig.subplots_adjust(left=0.065, right=0.98, top=0.77, bottom=0.15, wspace=0.25)
