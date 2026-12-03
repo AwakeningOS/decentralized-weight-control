@@ -334,7 +334,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <body>
   <div class="paper-header">
     <div class="paper-title">{title}</div>
-    <p class="paper-meta">AwakeningOS Research &nbsp;·&nbsp; Preprint (DWC-v2.1, December 2026) &nbsp;·&nbsp; Code &amp; Verified Audit Artifacts Available</p>
+    <p class="paper-meta">AwakeningOS Research &nbsp;·&nbsp; Preprint (DWC-v2.1, December 2026) &nbsp;·&nbsp; Code &amp; Artifacts: <a href="https://github.com/AwakeningOS/decentralized-weight-control" style="color:#00786e;text-decoration:none;">github.com/AwakeningOS/decentralized-weight-control</a></p>
   </div>
   {body}
   <script>
