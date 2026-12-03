@@ -217,6 +217,9 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     padding: 14pt 8pt 12pt 8pt;
     margin-bottom: 14pt;
   }}
+  .paper-header p {{
+    text-align: center;
+  }}
   .paper-title {{
     font-size: 15.5pt;
     font-weight: 700;
