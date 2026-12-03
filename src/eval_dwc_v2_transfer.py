@@ -140,6 +140,7 @@ def parse_args(argv=None):
     parser.add_argument("--pose-batch", type=int, default=POSE_BATCH)
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--tuning-json", type=Path, help="MiniCPM tuning results for this verifier and budget")
+    parser.add_argument("--skip-baselines", action="store_true")
     args = parser.parse_args(argv)
     args.budgets = tuple(sorted(set(args.budgets)))
     if args.trials < 1 or args.pose_batch < 1 or args.tier2_items < 0 or any(b < 2 or b % 2 for b in args.budgets):

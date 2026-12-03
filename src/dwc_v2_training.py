@@ -144,11 +144,25 @@ def es_generation(model, provider, controller, theta, optimizer, generator, args
 
 
 @torch.no_grad()
-def validate(model, provider, controller, theta, args, holdout, anchors, padding):
+def validate(model, provider, controller, theta, args, holdout, anchors, padding, cache=None):
     rng = torch.Generator(device=theta.device).manual_seed(args.order_seed + 177)
     stats = []
-    for row in holdout:
-        first, final, oracle = episode(model, row, provider, controller, theta, rng, args, anchors, padding)
+    for idx, row in enumerate(holdout):
+        if cache is not None and idx in cache:
+            basis, batch, baseline, anchor_logp = cache[idx]
+        else:
+            basis = capture_prompt(model, provider, row)
+            batch = DecisionBatch(model, row, anchors, padding, args.pose_batch)
+            baseline, anchor_logp = batch.clean()
+            if cache is not None:
+                cache[idx] = (basis, batch, baseline, anchor_logp)
+        with edit_basis(basis) as editor:
+            oracle = DecisionOracle(batch, editor, baseline, anchor_logp, ablation=args.ablation, training=True)
+            noise = NoisePlan.draw(args.steps, 1, basis.features.shape[:2], rng, paired=False)
+            result = controller.rollout(basis.features, theta, noise, oracle)
+            if len(oracle.history) != args.steps:
+                raise RuntimeError("Invalid feedback accounting")
+        first, final = result.first_score, result.best_score
         base = oracle.baseline
         b0 = oracle.history[0][1]
         guided = oracle.selected(args.steps)
@@ -209,6 +223,7 @@ def _train_locked(model, provider, banks, args, anchors, padding, settings):
             raise FileExistsError("Training output already contains checkpoints. Use --resume or a new directory.")
 
         print(json.dumps(banks.report(len(rows), args.order_seed), allow_nan=False), flush=True)
+        holdout_cache = {}
         for generation in range(start + 1, args.generations + 1):
             t0 = time.monotonic()
             start_row = (generation - 1) * group
@@ -218,7 +233,8 @@ def _train_locked(model, provider, banks, args, anchors, padding, settings):
                   flush=True)
             scheduled = generation == 1 or generation % args.eval_every == 0
             if scheduled or generation == args.generations:
-                metrics = validate(model, provider, controller, theta, args, holdout, anchors, padding)
+                metrics = validate(model, provider, controller, theta, args, holdout, anchors, padding,
+                                   cache=holdout_cache)
                 score = .6 * metrics["fitness_B0"] + .4 * metrics["fitness_guided"]
                 print(json.dumps(dict(generation=generation, selection_score=score, **metrics), allow_nan=False), flush=True)
                 if scheduled and (best is None or score > best["best_score"]):

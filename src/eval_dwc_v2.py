@@ -173,7 +173,8 @@ class Evaluation:
     def evaluate(self, benchmark, entries, *, tier1, guided_items):
         b0_names = ("clean", *self.checkpoints, *self.legacy_checkpoints)
         b0 = {k: [] for k in b0_names} if tier1 else {}
-        guided_names = (*self.checkpoints, *self.legacy_checkpoints, *GUIDED_BASELINES)
+        baselines = () if getattr(self.args, "skip_baselines", False) else GUIDED_BASELINES
+        guided_names = (*self.checkpoints, *self.legacy_checkpoints, *baselines)
         guided = {b: {k: [] for k in guided_names} for b in self.args.budgets}
         ledger = {k: {"scored_poses": 0, "backbone_forwards": 0, "backbone_rows": 0} for k in guided_names}
         prompt_forwards = boundary_changes = guided_count = clean_forwards = b0_forwards = 0
@@ -216,7 +217,7 @@ class Evaluation:
             comparisons.extend(ablation_pairs)
             result["tier1"] = summarize(b0, comparisons)
         if guided_count:
-            references = (*self.legacy_checkpoints, *GUIDED_BASELINES)
+            references = (*self.legacy_checkpoints, *baselines)
             pairs = [(name, ref) for name in self.checkpoints for ref in references]
             pairs.extend(ablation_pairs)
             result["tier2"] = {b: summarize(items, pairs) for b, items in guided.items()}
@@ -251,9 +252,10 @@ class Evaluation:
                            basis.features, theta.expand(args.trials, -1), noise, feedback))
                        for k, (ctrl, theta) in self.checkpoints.items() if geometry(ctrl.ablation) == mode}
             if mode == "none":
-                methods["elitist_es"] = lambda f: elitist_es(f, noise.perturbations, tune.es_radius)
-                methods["elitist_es_kl_matched"] = lambda f: elitist_es(f, noise.perturbations, KL_MATCHED_ES_RADIUS)
-                methods["two_point_spsa"] = lambda f: two_point_spsa(f, noise.perturbations, tune.spsa_step, tune.spsa_perturb)
+                if not getattr(args, "skip_baselines", False):
+                    methods["elitist_es"] = lambda f: elitist_es(f, noise.perturbations, tune.es_radius)
+                    methods["elitist_es_kl_matched"] = lambda f: elitist_es(f, noise.perturbations, KL_MATCHED_ES_RADIUS)
+                    methods["two_point_spsa"] = lambda f: two_point_spsa(f, noise.perturbations, tune.spsa_step, tune.spsa_perturb)
                 methods.update({k: (lambda f, theta=theta, ab=ab: legacy_rollout(f, legacy_capture, theta, ab,
                                                                               noise.perturbations))
                                 for k, (theta, ab) in self.legacy_checkpoints.items()})
@@ -323,6 +325,7 @@ def parse_args(argv=None):
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--tuning-json", type=Path)
     parser.add_argument("--tune-output", type=Path)
+    parser.add_argument("--skip-baselines", action="store_true")
     parser.add_argument("--bank-dir", type=Path)
     parser.add_argument("--train-per-bank", type=int, default=TRAIN_PER_BANK)
     parser.add_argument("--holdout-per-bank", type=int, default=HOLDOUT_PER_BANK)
@@ -386,7 +389,8 @@ def pooled_results(results, current, legacy, budgets):
         result["tier1_macro_accuracy"] = {k: sum(d["results"][k]["accuracy"] for d in datasets) / len(datasets) for k in pooled}
     guided = [r["tier2"] for k, r in results.items() if "tier2" in r and k != "swag20"]
     if guided:
-        references = (*legacy, *GUIDED_BASELINES)
+        present = set(guided[0][budgets[0]]["per_item"])
+        references = tuple(ref for ref in (*legacy, *GUIDED_BASELINES) if ref in present)
         pairs = [(k, ref) for k in current for ref in references] + ablation_pairs
         result["tier2_official"] = {}
         for b in budgets:
