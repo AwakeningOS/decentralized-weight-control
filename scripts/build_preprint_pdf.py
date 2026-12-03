@@ -148,6 +148,11 @@ def md_to_html(md: str) -> tuple[str, str]:
             body.append(f"<{tag}>{lis}</{tag}>")
             continue
 
+        # Skip markdown author lines placed between title and Abstract (rendered in header)
+        if not body and (stripped.startswith("**Yusuke Maeda**") or stripped.startswith("AwakeningOS ·")):
+            i += 1
+            continue
+
         # Abstract label
         if stripped == "**Abstract**":
             i += 1
@@ -334,7 +339,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <body>
   <div class="paper-header">
     <div class="paper-title">{title}</div>
-    <p class="paper-meta">AwakeningOS Research &nbsp;·&nbsp; Preprint (DWC-v2.1, December 2026) &nbsp;·&nbsp; Code &amp; Artifacts: <a href="https://github.com/AwakeningOS/decentralized-weight-control" style="color:#00786e;text-decoration:none;">github.com/AwakeningOS/decentralized-weight-control</a></p>
+    <p style="font-size:11pt;font-weight:700;color:#111827;margin:4pt 0 3pt 0;">Yusuke Maeda</p>
+    <p class="paper-meta">AwakeningOS &nbsp;·&nbsp; Preprint (December 2026) &nbsp;·&nbsp; Code &amp; Artifacts: <a href="https://github.com/AwakeningOS/decentralized-weight-control" style="color:#00786e;text-decoration:none;">github.com/AwakeningOS/decentralized-weight-control</a></p>
   </div>
   {body}
   <script>
