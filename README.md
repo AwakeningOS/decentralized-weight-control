@@ -2,7 +2,11 @@
 
 **Backpropagation-Free, Layer-Local Jacobian Control of Frozen LLMs with Zero-Shot Cross-Architecture Transfer**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+**Author:** Yusuke Maeda (AwakeningOS)
+
+[![alphaXiv](https://img.shields.io/badge/alphaXiv-2612.decentralized--weight--control--dwc--v2--1-b31b1b.svg)](https://www.alphaxiv.org/abs/2612.decentralized-weight-control-dwc-v2-1)
+[![Preprint PDF](https://img.shields.io/badge/PDF-DWC__v2.1__Preprint-blue.svg)](docs/DWC_v2_1_Preprint_EN.pdf)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 Decentralized Weight Control (**DWC-v2.1**) adapts a frozen pretrained LLM at test time using **zero `.backward()` calls** and a single shared **757-parameter (~3 KB)** multiplicative-gated controller. From one clean forward pass on the prompt prefix, DWC broadcasts the final prompt-tail logit contrast vector $d_L$ to every layer, computes closed-form **intra-layer transpose-Jacobian** rank-3 subspaces (`PredictiveContrastBasis` + Helmert leverage equalization), applies an initial dense $t=0$ reflex pose, and coordinates sparse top-25% module updates ($t \ge 1$) with a directional credit trace across 105–840 degrees of freedom.
 
@@ -43,8 +47,10 @@ Trained solely on **MiniCPM5-1B** (504 DoF), the exact same 757-parameter policy
 
 ## Papers & Review Documentation
 
-- **English Paper (Revised):** [docs/PAPER_EN.md](docs/PAPER_EN.md)
-- **Japanese Paper (Revised):** [docs/PAPER_JA.md](docs/PAPER_JA.md)
+- **alphaXiv Preprint:** [alphaxiv.org/abs/2612.decentralized-weight-control-dwc-v2-1](https://www.alphaxiv.org/abs/2612.decentralized-weight-control-dwc-v2-1)
+- **Typeset Preprint PDF (18 pages):** [docs/DWC_v2_1_Preprint_EN.pdf](docs/DWC_v2_1_Preprint_EN.pdf)
+- **English Paper (Markdown):** [docs/PAPER_EN.md](docs/PAPER_EN.md)
+- **Japanese Paper (Markdown):** [docs/PAPER_JA.md](docs/PAPER_JA.md)
 - **Point-by-Point Response to Reviewers:** [docs/RESPONSE_TO_REVIEWERS.md](docs/RESPONSE_TO_REVIEWERS.md)
 
 ## Quick Verification (CPU, Zero GPU Required)
@@ -61,4 +67,16 @@ CUDA_VISIBLE_DEVICES="" python -W error -m src.dwc_v2_revision_smoke --check-pin
 
 # 4. Regenerate all 6 publication figures from verified JSON logs
 python -W error src/plot_figures.py
+```
+
+## Citation
+
+```bibtex
+@article{maeda2026dwc,
+  title   = {Decentralized Weight Control: Backpropagation-Free, Layer-Local Jacobian Control of Frozen LLMs with Zero-Shot Cross-Architecture Transfer},
+  author  = {Maeda, Yusuke},
+  year    = {2026},
+  journal = {alphaXiv preprint},
+  url     = {https://www.alphaxiv.org/abs/2612.decentralized-weight-control-dwc-v2-1}
+}
 ```
