@@ -4,6 +4,7 @@
 
 **Author:** Yusuke Maeda (AwakeningOS)
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24789757.svg)](https://doi.org/10.5281/zenodo.24789757)
 [![alphaXiv](https://img.shields.io/badge/alphaXiv-2612.decentralized--weight--control--dwc--v2--1-b31b1b.svg)](https://www.alphaxiv.org/abs/2612.decentralized-weight-control-dwc-v2-1)
 [![Preprint PDF](https://img.shields.io/badge/PDF-DWC__v2.1__Preprint-blue.svg)](docs/DWC_v2_1_Preprint_EN.pdf)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -47,6 +48,7 @@ Trained solely on **MiniCPM5-1B** (504 DoF), the exact same 757-parameter policy
 
 ## Papers & Review Documentation
 
+- **Zenodo Preprint (Permanent DOI):** [10.5281/zenodo.24789757](https://doi.org/10.5281/zenodo.24789757)
 - **alphaXiv Preprint:** [alphaxiv.org/abs/2612.decentralized-weight-control-dwc-v2-1](https://www.alphaxiv.org/abs/2612.decentralized-weight-control-dwc-v2-1)
 - **Typeset Preprint PDF (18 pages):** [docs/DWC_v2_1_Preprint_EN.pdf](docs/DWC_v2_1_Preprint_EN.pdf)
 - **English Paper (Markdown):** [docs/PAPER_EN.md](docs/PAPER_EN.md)
@@ -73,10 +75,12 @@ python -W error src/plot_figures.py
 
 ```bibtex
 @article{maeda2026dwc,
-  title   = {Decentralized Weight Control: Backpropagation-Free, Layer-Local Jacobian Control of Frozen LLMs with Zero-Shot Cross-Architecture Transfer},
-  author  = {Maeda, Yusuke},
-  year    = {2026},
-  journal = {alphaXiv preprint},
-  url     = {https://www.alphaxiv.org/abs/2612.decentralized-weight-control-dwc-v2-1}
+  title     = {Decentralized Weight Control: Backpropagation-Free, Layer-Local Jacobian Control of Frozen LLMs with Zero-Shot Cross-Architecture Transfer},
+  author    = {Maeda, Yusuke},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.24789757},
+  url       = {https://doi.org/10.5281/zenodo.24789757},
+  note      = {alphaXiv: 2612.decentralized-weight-control-dwc-v2-1}
 }
 ```
